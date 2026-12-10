@@ -1,0 +1,6 @@
+**/bin/
+**/obj/
+.vs/
+.dotnet/
+**/settings-test.json
+SnakeArena.Server/Data/

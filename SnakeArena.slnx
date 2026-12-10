@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="SnakeArena.Core/SnakeArena.Core.csproj" />
+  <Project Path="SnakeArena.Network/SnakeArena.Network.csproj" />
+  <Project Path="SnakeArena.NetworkTests/SnakeArena.NetworkTests.csproj" />
+  <Project Path="SnakeArena.Server/SnakeArena.Server.csproj" />
+  <Project Path="SnakeArena.SmokeTests/SnakeArena.SmokeTests.csproj" />
+  <Project Path="SnakeArena.WinForms/SnakeArena.WinForms.csproj" />
+</Solution>

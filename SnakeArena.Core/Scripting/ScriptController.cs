@@ -1,0 +1,64 @@
+using SnakeArena.Core.Algorithms;
+
+namespace SnakeArena.Core.Scripting;
+
+public sealed class ScriptController : IAlgorithmController
+{
+    private readonly ScriptProgram _program;
+    private int _instructionPointer;
+    private int _forwardRemaining;
+    private readonly Stack<(int Instruction, int Remaining)> _loops = new();
+
+    public ScriptController(string name, ScriptProgram program)
+    {
+        Name = name;
+        _program = program;
+    }
+
+    public string Name { get; }
+    public int CurrentLine { get; private set; }
+
+    public SnakeCommand Decide(AlgorithmView view)
+    {
+        if (_forwardRemaining > 0)
+        {
+            _forwardRemaining--;
+            return SnakeCommand.MoveForward;
+        }
+        for (int guard = 0; guard < 100; guard++)
+        {
+            if (_program.Instructions.Count == 0) return SnakeCommand.MoveForward;
+            if (_instructionPointer >= _program.Instructions.Count) _instructionPointer = 0;
+            var instruction = _program.Instructions[_instructionPointer];
+            CurrentLine = instruction.Line;
+            switch (instruction.Operation)
+            {
+                case ScriptOperation.Forward:
+                    _forwardRemaining = instruction.Argument - 1;
+                    _instructionPointer++;
+                    return SnakeCommand.MoveForward;
+                case ScriptOperation.TurnLeft:
+                    _instructionPointer++;
+                    return SnakeCommand.TurnLeft;
+                case ScriptOperation.TurnRight:
+                    _instructionPointer++;
+                    return SnakeCommand.TurnRight;
+                case ScriptOperation.IfBlocked:
+                    _instructionPointer++;
+                    if (view.Inspect(view.Direction) is CellKind.Wall or CellKind.Obstacle) return SnakeCommand.TurnRight;
+                    continue;
+                case ScriptOperation.RepeatStart:
+                    _loops.Push((_instructionPointer, instruction.Argument));
+                    _instructionPointer++;
+                    continue;
+                case ScriptOperation.RepeatEnd:
+                    if (_loops.Count == 0) { _instructionPointer++; continue; }
+                    var loop = _loops.Pop();
+                    if (--loop.Remaining > 0) { _loops.Push(loop); _instructionPointer = loop.Instruction + 1; }
+                    else _instructionPointer++;
+                    continue;
+            }
+        }
+        throw new InvalidOperationException("Скрипт превысил лимит команд за один тик.");
+    }
+}

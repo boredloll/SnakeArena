@@ -1,0 +1,176 @@
+using SnakeArena.Core.Algorithms;
+using SnakeArena.Core.Models;
+
+namespace SnakeArena.Core.Game;
+
+public sealed record Participant(string Name, string ColorHex, IAlgorithmController Controller);
+
+public sealed class GameEngine
+{
+    private readonly ArenaSettings _settings;
+    private readonly Random _random;
+    private readonly List<(SnakeState Snake, IAlgorithmController Controller)> _players = [];
+    private readonly HashSet<GridPoint> _obstacles;
+    private readonly HashSet<GridPoint> _food;
+    private readonly HashSet<GridPoint> _bonuses;
+    private readonly bool _finishWhenOneRemains;
+
+    public GameEngine(ArenaSettings settings, IReadOnlyList<Participant> participants)
+    {
+        _settings = settings.Copy();
+        _finishWhenOneRemains = participants.Count > 1;
+        if (_settings.Error is { } error) throw new ArgumentException(error, nameof(settings));
+        if (participants.Count != _settings.ParticipantCount)
+            throw new ArgumentException("Число участников не совпадает с настройками.", nameof(participants));
+
+        _random = new Random(_settings.Seed);
+        _obstacles = [.. _settings.Obstacles];
+        _food = [.. _settings.Food];
+        _bonuses = [.. _settings.Bonuses];
+
+        GridPoint[] starts = [
+            new(2, 2), new(_settings.Width - 3, _settings.Height - 3),
+            new(_settings.Width - 3, 2), new(2, _settings.Height - 3)
+        ];
+        Direction[] directions = [Direction.Right, Direction.Left, Direction.Down, Direction.Up];
+        for (int i = 0; i < participants.Count; i++)
+        {
+            var p = participants[i];
+            if (string.IsNullOrWhiteSpace(p.Name) || p.Controller is null)
+                throw new ArgumentException("У каждого участника должны быть имя и алгоритм.");
+            if (_obstacles.Contains(starts[i]))
+                throw new ArgumentException("Начальная клетка змейки занята препятствием.");
+            _players.Add((new SnakeState(Guid.NewGuid(), p.Name, p.ColorHex, p.Controller.Name,
+                starts[i], directions[i]), p.Controller));
+        }
+
+        foreach (var point in starts.Take(participants.Count))
+        {
+            _food.Remove(point);
+            _bonuses.Remove(point);
+        }
+        _food.ExceptWith(_obstacles);
+        _bonuses.ExceptWith(_obstacles);
+        _bonuses.ExceptWith(_food);
+        while (_food.Count < 3 && TryRandomEmpty(out var point)) _food.Add(point);
+        if (_bonuses.Count == 0 && TryRandomEmpty(out var bonus)) _bonuses.Add(bonus);
+    }
+
+    public int Tick { get; private set; }
+    public bool IsFinished { get; private set; }
+    public event EventHandler<GameSnapshot>? Updated;
+
+    public GameSnapshot Snapshot() => new(
+        _settings.Width, _settings.Height, Tick, IsFinished,
+        _obstacles.ToArray(), _food.ToArray(), _bonuses.ToArray(),
+        _players.Select(p =>
+        {
+            var s = p.Snake;
+            return new SnakeSnapshot(s.Id, s.Name, s.ColorHex, s.AlgorithmName,
+                s.Body.ToArray(), s.Direction, s.Score, s.TicksSurvived,
+                s.FoodEaten, s.BonusesCollected, s.IsActive, s.EliminationReason);
+        }).ToArray());
+
+    public GameSnapshot Step()
+    {
+        if (IsFinished) return Snapshot();
+
+        // Every controller observes the same world before any snake moves.
+        var cells = BuildCells();
+        var intents = new Dictionary<Guid, (GridPoint Target, Direction Direction)>();
+        foreach (var (snake, controller) in _players.Where(p => p.Snake.IsActive))
+        {
+            try
+            {
+                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick));
+                var direction = command switch
+                {
+                    SnakeCommand.MoveForward => snake.Direction,
+                    SnakeCommand.TurnLeft => snake.Direction.TurnLeft(),
+                    SnakeCommand.TurnRight => snake.Direction.TurnRight(),
+                    _ => throw new InvalidOperationException("Недопустимая команда алгоритма.")
+                };
+                intents[snake.Id] = (snake.Head + direction.Offset(), direction);
+            }
+            catch (Exception)
+            {
+                Eliminate(snake, "Ошибка алгоритма");
+            }
+        }
+
+        var occupied = _players.SelectMany(p => p.Snake.Body).ToHashSet();
+        var contested = intents.Values.GroupBy(i => i.Target)
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
+        foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
+        {
+            var intent = intents[snake.Id];
+            var target = intent.Target;
+            if (!Inside(target)) Eliminate(snake, "Столкновение со стеной");
+            else if (_obstacles.Contains(target)) Eliminate(snake, "Столкновение с препятствием");
+            else if (contested.Contains(target)) Eliminate(snake, "Столкновение головами");
+            else if (occupied.Contains(target)) Eliminate(snake, "Столкновение со змейкой");
+        }
+
+        foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
+        {
+            var intent = intents[snake.Id];
+            snake.Direction = intent.Direction;
+            bool ate = _food.Remove(intent.Target);
+            bool bonus = _bonuses.Remove(intent.Target);
+            snake.Move(intent.Target, ate);
+            snake.TicksSurvived++;
+            if (ate) { snake.FoodEaten++; snake.Score += 10; }
+            if (bonus) { snake.BonusesCollected++; snake.Score += 25; }
+        }
+
+        Tick++;
+        while (_food.Count < 3 && TryRandomEmpty(out var point)) _food.Add(point);
+        if (_bonuses.Count == 0 && TryRandomEmpty(out var newBonus)) _bonuses.Add(newBonus);
+        if ((_finishWhenOneRemains && _players.Count(p => p.Snake.IsActive) <= 1) || Tick >= _settings.MaxTicks)
+        {
+            IsFinished = true;
+            foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
+                snake.EliminationReason = Tick >= _settings.MaxTicks ? "Лимит тиков" : "Победитель";
+        }
+
+        var snapshot = Snapshot();
+        Updated?.Invoke(this, snapshot);
+        return snapshot;
+    }
+
+    private CellKind[,] BuildCells()
+    {
+        var cells = new CellKind[_settings.Width, _settings.Height];
+        foreach (var p in _food) cells[p.X, p.Y] = CellKind.Food;
+        foreach (var p in _bonuses) cells[p.X, p.Y] = CellKind.Bonus;
+        foreach (var p in _obstacles) cells[p.X, p.Y] = CellKind.Obstacle;
+        foreach (var p in _players.SelectMany(x => x.Snake.Body)) cells[p.X, p.Y] = CellKind.Snake;
+        return cells;
+    }
+
+    private bool TryRandomEmpty(out GridPoint point)
+    {
+        var empty = new List<GridPoint>();
+        var snakes = _players.SelectMany(p => p.Snake.Body).ToHashSet();
+        for (int y = 1; y < _settings.Height - 1; y++)
+        for (int x = 1; x < _settings.Width - 1; x++)
+        {
+            var p = new GridPoint(x, y);
+            if (!_obstacles.Contains(p) && !_food.Contains(p) && !_bonuses.Contains(p) && !snakes.Contains(p))
+                empty.Add(p);
+        }
+        if (empty.Count == 0) { point = default; return false; }
+        point = empty[_random.Next(empty.Count)];
+        return true;
+    }
+
+    private bool Inside(GridPoint point) => point.X >= 0 && point.X < _settings.Width &&
+        point.Y >= 0 && point.Y < _settings.Height;
+
+    private static void Eliminate(SnakeState snake, string reason)
+    {
+        snake.IsActive = false;
+        snake.EliminationReason = reason;
+    }
+}

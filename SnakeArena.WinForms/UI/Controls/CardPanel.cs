@@ -6,10 +6,11 @@ internal sealed class CardPanel : Panel
 {
     public CardPanel()
     {
+        Theme.DarkScroll(this);
         BackColor = Theme.Surface;
         Padding = new Padding(20);
         Margin = new Padding(0, 0, 14, 14);
-        DoubleBuffered = true;
+        DoubleBuffered = ResizeRedraw = true;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -24,6 +25,10 @@ internal sealed class CardPanel : Panel
         path.AddArc(rect.Right - r * 2, rect.Bottom - r * 2, r * 2, r * 2, 0, 90);
         path.AddArc(rect.X, rect.Bottom - r * 2, r * 2, r * 2, 90, 90);
         path.CloseFigure();
+        using var outside = new Region(ClientRectangle);
+        outside.Exclude(path);
+        using var background = new SolidBrush(Parent?.BackColor ?? Theme.Background);
+        e.Graphics.FillRegion(background, outside);
         e.Graphics.DrawPath(pen, path);
         base.OnPaint(e);
     }

@@ -7,6 +7,8 @@ public sealed record Participant(string Name, string ColorHex, IAlgorithmControl
 
 public sealed class GameEngine
 {
+    internal const string EqualHeads = "Лобовое столкновение · равная длина";
+    private const string ShorterHead = "Лобовое столкновение · короче соперника";
     private readonly ArenaSettings _settings;
     private readonly Random _random;
     private readonly List<(SnakeState Snake, IAlgorithmController Controller)> _players = [];
@@ -76,9 +78,10 @@ public sealed class GameEngine
         if (IsFinished) return Snapshot();
 
         // Every controller observes the same world before any snake moves.
+        var moving = _players.Where(p => p.Snake.IsActive).ToArray();
         var cells = BuildCells();
         var intents = new Dictionary<Guid, (GridPoint Target, Direction Direction)>();
-        foreach (var (snake, controller) in _players.Where(p => p.Snake.IsActive))
+        foreach (var (snake, controller) in moving)
         {
             try
             {
@@ -92,24 +95,50 @@ public sealed class GameEngine
                 };
                 intents[snake.Id] = (snake.Head + direction.Offset(), direction);
             }
+            catch (SnakeArena.Core.Scripting.ScriptExecutionException error)
+            {
+                Eliminate(snake, error.Message);
+            }
             catch (Exception)
             {
                 Eliminate(snake, "Ошибка алгоритма");
             }
         }
 
-        var occupied = _players.SelectMany(p => p.Snake.Body).ToHashSet();
-        var contested = intents.Values.GroupBy(i => i.Target)
-            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-
-        foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
+        // A head swap crosses an edge. All other head-on contests share a target.
+        // Keep start-of-tick occupancy even if a controller failed during this tick.
+        var heads = moving.ToDictionary(p => p.Snake.Head, p => p.Snake);
+        var contests = new Dictionary<GridPoint, List<SnakeState>>();
+        foreach (var (snake, _) in moving)
         {
-            var intent = intents[snake.Id];
+            if (!intents.TryGetValue(snake.Id, out var intent)) continue;
             var target = intent.Target;
             if (!Inside(target)) Eliminate(snake, "Столкновение со стеной");
             else if (_obstacles.Contains(target)) Eliminate(snake, "Столкновение с препятствием");
-            else if (contested.Contains(target)) Eliminate(snake, "Столкновение головами");
-            else if (occupied.Contains(target)) Eliminate(snake, "Столкновение со змейкой");
+            else if (heads.TryGetValue(target, out var other) &&
+                     intents.TryGetValue(other.Id, out var opposite) && opposite.Target == snake.Head)
+            {
+                if (snake.Length <= other.Length)
+                    Eliminate(snake, snake.Length == other.Length ? EqualHeads : ShorterHead);
+            }
+            else if (cells[target.X, target.Y] == CellKind.Snake)
+                Eliminate(snake, snake.Body.Contains(target) ? "Столкновение с собой" : "Столкновение с телом");
+            else
+            {
+                if (!contests.TryGetValue(target, out var group)) contests[target] = group = [];
+                group.Add(snake);
+            }
+        }
+
+        foreach (var group in contests.Values.Where(group => group.Count > 1))
+        {
+            int longest = group.Max(s => s.Length);
+            bool tied = group.Count(s => s.Length == longest) > 1;
+            foreach (var snake in group)
+            {
+                if (snake.Length < longest) Eliminate(snake, ShorterHead);
+                else if (tied) Eliminate(snake, EqualHeads);
+            }
         }
 
         foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
@@ -127,11 +156,12 @@ public sealed class GameEngine
         Tick++;
         while (_food.Count < 3 && TryRandomEmpty(out var point)) _food.Add(point);
         if (_bonuses.Count == 0 && TryRandomEmpty(out var newBonus)) _bonuses.Add(newBonus);
-        if ((_finishWhenOneRemains && _players.Count(p => p.Snake.IsActive) <= 1) || Tick >= _settings.MaxTicks)
+        int remaining = _players.Count(p => p.Snake.IsActive);
+        if (remaining <= (_finishWhenOneRemains ? 1 : 0) || Tick >= _settings.MaxTicks)
         {
             IsFinished = true;
             foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
-                snake.EliminationReason = Tick >= _settings.MaxTicks ? "Лимит тиков" : "Победитель";
+                snake.EliminationReason = _finishWhenOneRemains && remaining == 1 ? "Победитель" : "Лимит тиков";
         }
 
         var snapshot = Snapshot();
@@ -145,14 +175,14 @@ public sealed class GameEngine
         foreach (var p in _food) cells[p.X, p.Y] = CellKind.Food;
         foreach (var p in _bonuses) cells[p.X, p.Y] = CellKind.Bonus;
         foreach (var p in _obstacles) cells[p.X, p.Y] = CellKind.Obstacle;
-        foreach (var p in _players.SelectMany(x => x.Snake.Body)) cells[p.X, p.Y] = CellKind.Snake;
+        foreach (var p in _players.Where(x => x.Snake.IsActive).SelectMany(x => x.Snake.Body)) cells[p.X, p.Y] = CellKind.Snake;
         return cells;
     }
 
     private bool TryRandomEmpty(out GridPoint point)
     {
         var empty = new List<GridPoint>();
-        var snakes = _players.SelectMany(p => p.Snake.Body).ToHashSet();
+        var snakes = _players.Where(p => p.Snake.IsActive).SelectMany(p => p.Snake.Body).ToHashSet();
         for (int y = 1; y < _settings.Height - 1; y++)
         for (int x = 1; x < _settings.Width - 1; x++)
         {

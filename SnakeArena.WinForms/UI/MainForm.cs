@@ -10,38 +10,49 @@ using SnakeArena.WinForms.UI.Controls;
 
 namespace SnakeArena.WinForms.UI;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
-    private readonly ISettingsStore _store = new JsonSettingsStore(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SnakeArena", "settings.json"));
-    private readonly IMatchResultStore _results = new JsonMatchResultStore(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SnakeArena", "Results"));
+    private readonly ISettingsStore _store;
+    private readonly IMatchResultStore _results;
     private MatchResult? _currentResult;
+    private MatchResult? _matchSummary;
+    private MatchResult? _practiceSummary;
     private MatchResult? _selectedResult;
-    private GameEngine? _savedEngine;
-    private string _matchMode = "Локальный матч";
+    private GameEngine? _match;
+    private GameEngine? _practice;
+    private string? _practiceSource;
+    private ScriptController? _practiceController;
+    private string[] _practiceLines = [];
+    private GameEngine? ActiveEngine => _section switch
+    {
+        "Тренировка" => _practice,
+        "Симуляция" => _match,
+        _ => null
+    };
+    private readonly FlowLayoutPanel _tabs = new() { Dock = DockStyle.Fill, WrapContents = false };
+    private static readonly string[] TournamentTabs = ["Новый турнир", "Результаты", "История"];
+    private static readonly string[] TrainingTabs = ["Тренировка", "Симуляция"];
+    private string _trainingTab = "Тренировка";
     private readonly HashSet<Guid> _seenNetworkResults = [];
     private readonly System.Windows.Forms.Timer _timer = new();
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.Background };
-    private readonly Label _topStatus = new();
+    private readonly Label _sectionLabel = Label("", 9, FontStyle.Bold, Theme.Muted, 15, 28, 330);
+    private readonly Label _topStatus = new GridLabel();
     private readonly Dictionary<string, StyledButton> _navigation = [];
     private ArenaSettings _settings = new();
-    private GameEngine? _engine;
+    private ArenaSettings? _setupDraft;
     private ArenaBoard? _board;
     private Label? _tickLabel;
-    private FlowLayoutPanel? _playersPanel;
+    private VerticalStackPanel? _playersPanel;
     private string _section = "Главная";
     private bool _running;
     private RichTextBox? _trainingEditor;
     private Label? _trainingDiagnostics;
-    private ScriptController? _trainingController;
     private readonly ScriptParser _scriptParser = new();
-    private readonly ScriptStorage _scriptStorage = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnakeArena", "Scripts"));
-    private const string CarefulChoice = "built:careful";
-    private const string WallChoice = "built:wall";
+    private readonly ScriptStorage _scriptStorage;
+    private readonly ScriptStorage _overrides;
+    private const string CarefulChoice = BuiltInScript.Careful;
+    private const string WallChoice = BuiltInScript.Wall;
     private readonly string[] _playerChoices = [CarefulChoice, WallChoice, CarefulChoice, WallChoice];
     private ComboBox? _trainingScriptNames;
     private string _trainingName = "Мой алгоритм";
@@ -54,8 +65,25 @@ public sealed class MainForm : Form
     private Label? _onlinePlayers;
     private string _onlineAddress = "http://127.0.0.1:5055";
 
-    public MainForm()
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
     {
+        base.OnHandleCreated(e);
+        int dark = 1;
+        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+    }
+
+    public MainForm() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnakeArena")) { }
+
+    internal MainForm(string dataDirectory)
+    {
+        _store = new JsonSettingsStore(Path.Combine(dataDirectory, "settings.json"));
+        _results = new JsonMatchResultStore(Path.Combine(dataDirectory, "Results"));
+        _overrides = new ScriptStorage(Path.Combine(dataDirectory, "BuiltIn"));
+        _scriptStorage = new ScriptStorage(Path.Combine(dataDirectory, "Scripts"));
         Text = "Snake Arena — турниры алгоритмов";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1100, 700);
@@ -70,6 +98,9 @@ public sealed class MainForm : Form
         for (int i = 0; i < Math.Min(4, _settings.PlayerAlgorithms.Count); i++)
             _playerChoices[i] = _settings.PlayerAlgorithms[i];
 
+        var keys = AvailableAlgorithms().Select(choice => choice.Key).ToHashSet();
+        for (int i = 0; i < _playerChoices.Length; i++)
+            if (!keys.Contains(_playerChoices[i])) _playerChoices[i] = i % 2 == 0 ? CarefulChoice : WallChoice;
         _timer.Interval = _settings.TickMilliseconds;
         _timer.Tick += (_, _) => Advance();
 
@@ -87,8 +118,8 @@ public sealed class MainForm : Form
         var sidebar = new Panel { Dock = DockStyle.Left, Width = 226, BackColor = Theme.Sidebar, Padding = new Padding(16, 22, 16, 16) };
         var brand = new Label
         {
-            Text = "◉  SNAKE ARENA", Dock = DockStyle.Top, Height = 62,
-            ForeColor = Theme.Accent, Font = Theme.Font(16, FontStyle.Bold),
+            Text = "▰  SNAKE ARENA", Dock = DockStyle.Top, Height = 62,
+            ForeColor = Theme.Accent, Font = Theme.Font(14, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft
         };
         sidebar.Controls.Add(brand);
@@ -98,10 +129,19 @@ public sealed class MainForm : Form
             WrapContents = false, AutoScroll = true, BackColor = Theme.Sidebar,
             Padding = new Padding(0, 22, 0, 0)
         };
-        foreach (var name in new[] { "Главная", "Тренировка", "Пользовательская игра", "Новый турнир", "Симуляция", "Алгоритмы", "Результаты", "История" })
+        foreach (var name in new[] { "Главная", "Тренировка", "Турнир", "Сетевая игра", "Алгоритмы" })
         {
             var button = new StyledButton(name) { Width = 184, Height = 46, TextAlign = ContentAlignment.MiddleLeft };
-            button.Click += (_, _) => Navigate(name);
+            button.Click += (_, _) =>
+            {
+                string target = name switch
+                {
+                    "Тренировка" => _trainingTab,
+                    "Турнир" => "Новый турнир",
+                    _ => name
+                };
+                if (target != _section) Navigate(target);
+            };
             _navigation[name] = button;
             menu.Controls.Add(button);
         }
@@ -109,7 +149,7 @@ public sealed class MainForm : Form
         menu.BringToFront();
         var footer = new Label
         {
-            Text = "ЭТАП 1  •  ОСНОВА ПЛАТФОРМЫ", Dock = DockStyle.Bottom, Height = 36,
+            Text = "  S N A K E   /   A R E N A", Dock = DockStyle.Bottom, Height = 36,
             ForeColor = Theme.Muted, Font = Theme.Font(8, FontStyle.Bold)
         };
         sidebar.Controls.Add(footer);
@@ -118,40 +158,68 @@ public sealed class MainForm : Form
 
     private Panel BuildTopbar()
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 70, BackColor = Theme.Background, Padding = new Padding(28, 14, 28, 8) };
+        var panel = new Panel { Dock = DockStyle.Top, Height = 66, BackColor = Theme.Background, Padding = new Padding(28, 0, 28, 0) };
         _topStatus.Dock = DockStyle.Right;
         _topStatus.Width = 250;
         _topStatus.TextAlign = ContentAlignment.MiddleRight;
-        _topStatus.ForeColor = Theme.Muted;
+        _topStatus.ForeColor = Theme.Accent;
         _topStatus.Font = Theme.Font(9);
+        _sectionLabel.TextAlign = ContentAlignment.MiddleLeft;
+        panel.Controls.Add(_tabs);
         panel.Controls.Add(_topStatus);
+        _sectionLabel.Dock = DockStyle.Left;
+        panel.Controls.Add(_sectionLabel);
         return panel;
     }
 
-    private void Navigate(string section)
+    private void Navigate(string section, MatchResult? result = null)
     {
-        if (_section == "Пользовательская игра" && section != _section)
+        if (_section == "Сетевая игра" && section != _section)
         {
             _onlineWatch?.Cancel();
             _onlineWatch = null;
         }
+        if (_running) Pause();
+        if (section == "Результаты") _selectedResult = result;
         _section = section;
+        string[] tabs = TrainingTabs.Contains(section) ? TrainingTabs :
+            TournamentTabs.Contains(section) ? TournamentTabs : [];
+        string parent = tabs == TrainingTabs ? "Тренировка" :
+            tabs == TournamentTabs ? "Турнир" : section == "Редактор алгоритма" ? "Алгоритмы" : section;
+        if (tabs == TrainingTabs) _trainingTab = section;
+        _sectionLabel.Text = "АРЕНА    /    " + parent.ToUpperInvariant();
+        _sectionLabel.Visible = tabs.Length == 0;
+        _tabs.Visible = tabs.Length > 0;
+        _tabs.SuspendLayout();
+        while (_tabs.Controls.Count > 0) _tabs.Controls[0].Dispose();
+        foreach (string tab in tabs)
+        {
+            var button = new StyledButton(tab == "Тренировка" ? "Редактор" : tab)
+            {
+                Width = 144, Height = 38, Margin = new Padding(0, 14, 10, 0),
+                Selected = tab == section
+            };
+            button.Click += (_, _) => { if (tab != _section) Navigate(tab); };
+            _tabs.Controls.Add(button);
+        }
+        _tabs.ResumeLayout();
         foreach (var pair in _navigation)
         {
-            pair.Value.Selected = pair.Key == section;
+            pair.Value.Selected = pair.Key == parent;
             pair.Value.Invalidate();
         }
-        _content.Controls.Clear();
+        while (_content.Controls.Count > 0) _content.Controls[0].Dispose();
         _board = null;
         _tickLabel = null;
         _playersPanel = null;
         var view = section switch
         {
             "Тренировка" => BuildTraining(),
-            "Пользовательская игра" => BuildOnlineGame(),
+            "Сетевая игра" => BuildOnlineGame(),
             "Новый турнир" => BuildSetup(),
             "Симуляция" => BuildSimulation(),
             "Алгоритмы" => BuildAlgorithms(),
+            "Редактор алгоритма" => BuildAlgorithmEditor(),
             "Результаты" => BuildResults(),
             "История" => BuildHistory(),
             _ => BuildHome()
@@ -163,155 +231,166 @@ public sealed class MainForm : Form
 
     private Control BuildHome()
     {
-        var page = Page("Турниры алгоритмов", "Платформа для соревнования независимых стратегий управления змейками");
-        var column = PageBody(page);
-        var hero = new CardPanel { Height = 225, Dock = DockStyle.Top, BackColor = Theme.Surface };
-        hero.Controls.Add(Label("КОД ВЫБИРАЕТ ПУТЬ", 25, FontStyle.Bold, Theme.Text, 45, 16, 700));
-        hero.Controls.Add(Label("Создайте арену, запустите несколько алгоритмов и наблюдайте за матчем в реальном времени.",
-            11, FontStyle.Regular, Theme.Muted, 87, 18, 750));
-        var start = new StyledButton("Создать турнир", true) { Location = new Point(18, 140), Size = new Size(175, 46) };
-        start.Click += (_, _) => Navigate("Новый турнир");
-        hero.Controls.Add(start);
-        var quick = new StyledButton("Быстрый запуск") { Location = new Point(204, 140), Size = new Size(175, 46) };
-        quick.Click += (_, _) => StartNewMatch();
-        hero.Controls.Add(quick);
+        var column = new VerticalStackPanel();
+        var hero = new Arcade();
+        var start = new StyledButton("▶   Быстрый старт", true) { Bounds = new Rectangle(28, 211, 176, 48) };
+        start.Click += (_, _) => StartNewMatch();
+        var setup = new StyledButton("Создать турнир") { Bounds = new Rectangle(216, 211, 166, 48) };
+        setup.Click += (_, _) => Navigate("Новый турнир");
+        hero.Controls.AddRange([start, setup]);
         column.Controls.Add(hero);
 
-        var stats = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 170, WrapContents = true, BackColor = Theme.Background };
-        stats.Controls.Add(StatCard("УЧАСТНИКИ", _settings.ParticipantCount.ToString(), "одновременно на поле"));
-        stats.Controls.Add(StatCard("ПОЛЕ", $"{_settings.Width} × {_settings.Height}", "клеток в текущем шаблоне"));
-        stats.Controls.Add(StatCard("АЛГОРИТМЫ", (2 + _scriptStorage.ListNames().Count).ToString("00"), "встроенные и сохранённые"));
+        var stats = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, Height = 139 };
+        for (int i = 0; i < 3; i++) stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+        stats.Controls.Add(StatCard("УЧАСТНИКИ", _settings.ParticipantCount.ToString("00"), "змейки на арене", Theme.Accent));
+        stats.Controls.Add(StatCard("ИГРОВОЕ ПОЛЕ", $"{_settings.Width} × {_settings.Height}", "ширина и высота в клетках", Theme.Gold));
+        stats.Controls.Add(StatCard("АЛГОРИТМЫ", (BuiltInScript.All.Count + _scriptStorage.ListNames().Count).ToString("00"), "встроенные и сохранённые", Theme.Violet));
         column.Controls.Add(stats);
 
-        var note = new CardPanel { Height = 128, Dock = DockStyle.Top };
-        note.Controls.Add(Label("Фундамент проекта", 14, FontStyle.Bold, Theme.Text, 20, 16, 700));
-        note.Controls.Add(Label("Создавайте скрипты в тренировке, назначайте их участникам и смотрите историю матчей. Турнирная серия — следующий этап.",
-            10, FontStyle.Regular, Theme.Muted, 56, 16, 850));
-        column.Controls.Add(note);
-        return page;
+        var lab = new CardPanel { Height = 104 };
+        lab.Controls.Add(Label("Напиши свой алгоритм", 15, FontStyle.Bold, Theme.Text, 18, 20, 460));
+        lab.Controls.Add(Label("Проверяй команды по шагам и сохраняй стратегии для турнира.", 10, FontStyle.Regular, Theme.Muted, 56, 20, 510));
+        var train = new StyledButton("Тренировка   →") { Size = new Size(172, 44) };
+        train.Click += (_, _) => Navigate("Тренировка");
+        lab.Resize += (_, _) => train.Location = new Point(lab.Width - 196, 30);
+        lab.Controls.Add(train);
+        column.Controls.Add(lab);
+        return column;
     }
 
     private Control BuildTraining()
     {
         var page = Page("Тренировка", "Изучайте команды, проверяйте алгоритм и наблюдайте его выполнение");
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(28, 0, 28, 24), BackColor = Theme.Background };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty, Padding = new Padding(28, 0, 28, 24), BackColor = Theme.Background };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
         ((TableLayoutPanel)page.Tag!).Controls.Add(layout, 0, 1);
 
         var editorCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16) };
         var editorHeader = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Surface };
-        editorHeader.Controls.Add(Label("АЛГОРИТМ", 10, FontStyle.Bold, Theme.Muted, 12, 12, 100));
-        _trainingScriptNames = new ComboBox
+        editorHeader.Controls.Add(Label("АЛГОРИТМ", 10, FontStyle.Bold, Theme.Muted, 12, 0, 100));
+        _trainingScriptNames = new ArenaCombo
         {
-            Location = new Point(118, 14), Size = new Size(220, 30),
             DropDownStyle = ComboBoxStyle.DropDown, Text = _trainingName,
             BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text, Font = Theme.Font(10)
         };
-        _trainingScriptNames.Items.AddRange(_scriptStorage.ListNames().Cast<object>().ToArray());
+        _trainingScriptNames.TextChanged += (_, _) => _trainingName = _trainingScriptNames.Text;
+        _trainingScriptNames.Items.AddRange(AvailableAlgorithms().Cast<object>().ToArray());
         _trainingScriptNames.SelectedIndexChanged += (_, _) => SafeAction(() =>
         {
-            if (_trainingScriptNames.SelectedItem is string name)
+            if (_trainingScriptNames.SelectedItem is AlgorithmChoice selected)
             {
-                _trainingName = name;
-                _trainingEditor!.Text = _scriptStorage.LoadNamed(name);
+                _trainingEditor!.Text = SourceFor(selected.Key);
+                _trainingScriptNames.Text = TrainingName(selected.Key);
             }
         });
-        editorHeader.Controls.Add(_trainingScriptNames);
-        _trainingEditor = new RichTextBox
+        var nameFrame = InputFrame(_trainingScriptNames, 8);
+        nameFrame.Bounds = new Rectangle(108, 6, 180, 36);
+        editorHeader.Resize += (_, _) => nameFrame.Width = Math.Max(120, editorHeader.Width - 108);
+        editorHeader.Controls.Add(nameFrame);
+        _trainingEditor = new ScriptEditor
         {
             Text = _trainingDraft,
-            BackColor = Color.FromArgb(16, 23, 37), ForeColor = Theme.Text,
-            BorderStyle = BorderStyle.None, Font = new Font("Cascadia Mono", 11),
-            AcceptsTab = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
-            Location = new Point(16, 65), Size = new Size(380, 350)
+            BackColor = Color.FromArgb(15, 15, 32), ForeColor = Theme.Text,
+            Font = new Font("Cascadia Mono", 11)
         };
-        editorCard.Controls.Add(_trainingEditor);
-        editorCard.Resize += (_, _) => _trainingEditor.Bounds = new Rectangle(16, 65,
-            Math.Max(100, editorCard.ClientSize.Width - 32), Math.Max(100, editorCard.ClientSize.Height - 160));
+        var editor = InputFrame(_trainingEditor, 12);
+        editor.Dock = DockStyle.Fill;
+        editorCard.Controls.Add(editor);
         _trainingEditor.TextChanged += (_, _) => _trainingDraft = _trainingEditor.Text;
         editorCard.Controls.Add(editorHeader);
-        editorHeader.BringToFront();
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, BackColor = Theme.Surface };
+
         var check = new StyledButton("Проверить", true) { Width = 120, Height = 36 };
         check.Click += (_, _) => ValidateTraining();
         var save = new StyledButton("Сохранить", false) { Width = 120, Height = 36 };
         save.Click += (_, _) => SaveTraining();
-        actions.Controls.Add(check);
-        actions.Controls.Add(save);
-        editorCard.Controls.Add(actions);
-        _trainingDiagnostics = Label("Введите команды и нажмите «Проверить».", 9, FontStyle.Regular, Theme.Muted, 0, 0, 380);
-        _trainingDiagnostics.Dock = DockStyle.Bottom;
-        _trainingDiagnostics.Height = 34;
-        editorCard.Controls.Add(_trainingDiagnostics);
-        layout.Controls.Add(editorCard, 0, 0);
 
-        var right = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = Theme.Background };
-        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
-        var boardCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8) };
+        _trainingDiagnostics = Label("Tab / Shift+Tab — отступы. Ctrl+Shift+F — выровнять код.", 9, FontStyle.Regular, Theme.Muted, 0, 0, 380);
+        _trainingDiagnostics.Dock = DockStyle.Bottom;
+        _trainingDiagnostics.Height = 48;
+        _trainingDiagnostics.Padding = new Padding(0, 8, 0, 0);
+        editorCard.Controls.Add(_trainingDiagnostics);
+        editor.BringToFront();
+        editorCard.Margin = new Padding(0,0,12,0);
+
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        layout.Controls.Add(editorCard, 0, 0);
+        var editorActions = ButtonRow(check, save);
+        editorActions.Margin = editorCard.Margin;
+        layout.Controls.Add(editorActions, 0, 1);
+
+        var boardCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8), Margin = Padding.Empty };
         _board = new ArenaBoard();
         boardCard.Controls.Add(_board);
-        right.Controls.Add(boardCard, 0, 0);
-        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(0, 10, 0, 0) };
+        layout.Controls.Add(boardCard, 1, 0);
         var run = new StyledButton("Запустить", true) { Width = 120, Height = 42 };
         run.Click += (_, _) => StartTraining();
         var pause = new StyledButton("Пауза") { Width = 100, Height = 42 };
         pause.Click += (_, _) => Pause();
         var step = new StyledButton("Шаг") { Width = 90, Height = 42 };
-        step.Click += (_, _) => { Pause(); Advance(); };
-        controls.Controls.AddRange([run, pause, step]);
-        right.Controls.Add(controls, 0, 1);
-        layout.Controls.Add(right, 1, 0);
-        if (_engine is null || _trainingController is null) InitializeTrainingPreview();
+        step.Click += (_, _) => SafeAction(() =>
+        {
+            Pause();
+            if (_practiceSource != _trainingDraft || _practice is null || _practice.IsFinished)
+                InitializeTrainingPreview();
+            Advance();
+        });
+        layout.Controls.Add(ButtonRow(run, pause, step), 1, 1);
+        if (_practice is null || _practiceSource != _trainingDraft) InitializeTrainingPreview();
+        else RefreshSimulation();
         return page;
     }
 
     private Control BuildOnlineGame()
     {
-        var page = Page("Пользовательская игра", "Создайте комнату или подключитесь к серверу по адресу");
+        var page = Page("Сетевая игра", "Создайте комнату или подключитесь к серверу по адресу");
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
-            Padding = new Padding(28, 0, 28, 24), BackColor = Theme.Background };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+            Margin = Padding.Empty, Padding = new Padding(28, 0, 28, 24), BackColor = Theme.Background };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 438));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
         ((TableLayoutPanel)page.Tag!).Controls.Add(layout, 0, 1);
-        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(18) };
-        card.Controls.Add(Label("КОМНАТА", 11, FontStyle.Bold, Theme.Accent, 16, 18, 400));
+        var card = new CardPanel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0, 0, 12, 0), Padding = Padding.Empty };
+        card.Controls.Add(Label("КОМНАТА", 11, FontStyle.Bold, Theme.Accent, 16, 20, 354));
         TextBox Field(string caption, string initial, int y)
         {
-            card.Controls.Add(Label(caption, 9, FontStyle.Bold, Theme.Muted, y, 18, 400));
-            var field = new TextBox { Text = initial, Location = new Point(18, y + 30), Size = new Size(340, 31),
-                BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
+            card.Controls.Add(Label(caption, 9, FontStyle.Bold, Theme.Muted, y, 20, 354));
+            var field = new TextBox { Text = initial,
+                BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
                 Font = Theme.Font(10) };
-            card.Controls.Add(field);
+            var frame = InputFrame(field, 10);
+            frame.Bounds = new Rectangle(20, y + 26, 368, 36);
+            card.Controls.Add(frame);
             return field;
         }
         var address = Field("Адрес сервера", _onlineAddress, 55);
         var name = Field("Имя участника", "Участник", 130);
         var code = Field("Код комнаты (для подключения)", _onlineCode ?? "", 205);
-        card.Controls.Add(Label("Алгоритм", 9, FontStyle.Bold, Theme.Muted, 280, 18, 100));
-        var savedAlgorithms = new ComboBox
+        card.Controls.Add(Label("Алгоритм", 9, FontStyle.Bold, Theme.Muted, 284, 20, 96));
+        var savedAlgorithms = new ArenaCombo
         {
-            Location = new Point(120, 279), Size = new Size(238, 28),
+            Location = new Point(120, 278), Size = new Size(268, 28),
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text, Font = Theme.Font(9)
         };
         StyleDropDown(savedAlgorithms);
-        savedAlgorithms.Items.AddRange(_scriptStorage.ListNames().Cast<object>().ToArray());
+        savedAlgorithms.Items.AddRange(AvailableAlgorithms().Cast<object>().ToArray());
         card.Controls.Add(savedAlgorithms);
-        var script = new RichTextBox { Text = "вперед(4)\nвправо", Location = new Point(18, 310), Size = new Size(340, 100),
-            BackColor = Color.FromArgb(16, 23, 37), ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
+        var script = new ScriptEditor { Text = "вперед(4)\nвправо",
+            BackColor = Color.FromArgb(15, 15, 32), ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
             Font = new Font("Cascadia Mono", 10) };
-        card.Controls.Add(script);
+        var scriptFrame = InputFrame(script, 10);
+        scriptFrame.Bounds = new Rectangle(20, 318, 368, 96);
+        card.Controls.Add(scriptFrame);
         savedAlgorithms.SelectedIndexChanged += (_, _) => SafeAction(() =>
         {
-            if (savedAlgorithms.SelectedItem is string selected)
-                script.Text = _scriptStorage.LoadNamed(selected);
+            if (savedAlgorithms.SelectedItem is AlgorithmChoice selected)
+                script.Text = SourceFor(selected.Key);
         });
-        var create = new StyledButton("Создать", true) { Location = new Point(18, 425), Size = new Size(115, 42) };
-        var join = new StyledButton("Войти") { Location = new Point(142, 425), Size = new Size(115, 42) };
-        var ready = new StyledButton("Готов") { Location = new Point(266, 425), Size = new Size(115, 42) };
-        var start = new StyledButton("Начать матч", true) { Location = new Point(18, 475), Size = new Size(170, 42) };
+        var create = new StyledButton("Создать", true) { Location = new Point(20, 426), Size = new Size(116, 42) };
+        var join = new StyledButton("Войти") { Location = new Point(146, 426), Size = new Size(116, 42) };
+        var ready = new StyledButton("Готов") { Location = new Point(272, 426), Size = new Size(116, 42) };
+        var start = new StyledButton("Начать матч", true) { Location = new Point(20, 478), Size = new Size(368, 42) };
         create.Click += async (_, _) => await OnlineAction(async () =>
         {
             Connect(address.Text);
@@ -337,16 +416,30 @@ public sealed class MainForm : Form
             await _onlineClient!.StartAsync(_onlineCode!, _onlineId!);
         });
         card.Controls.AddRange([create, join, ready, start]);
+        card.ClientSizeChanged += (_, _) =>
+        {
+            int width = Math.Max(368, card.ClientSize.Width - 40);
+            foreach (var frame in card.Controls.OfType<Panel>()) frame.Width = width;
+            savedAlgorithms.Width = width - 100;
+            start.Width = width;
+            int third = (width - 20) / 3;
+            create.Width = join.Width = third;
+            join.Left = create.Right + 10;
+            ready.Left = join.Right + 10;
+            ready.Width = start.Right - ready.Left;
+        };
         _onlineStatus = Label("Запустите сервер и создайте комнату.", 10, FontStyle.Regular, Theme.Muted, 520, 18, 340);
         _onlineStatus.Height = 48;
-        card.Controls.Add(_onlineStatus);
+        _onlineStatus.Dock = DockStyle.Top;
         _onlinePlayers = Label("", 10, FontStyle.Regular, Theme.Text, 560, 18, 340);
-        _onlinePlayers.Height = 70;
-        card.Controls.Add(_onlinePlayers);
+        _onlinePlayers.Height = 82;
+        _onlinePlayers.Dock = DockStyle.Top;
         layout.Controls.Add(card, 0, 0);
-        var board = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var board = new CardPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(20) };
         _board = new ArenaBoard();
         board.Controls.Add(_board);
+        board.Controls.Add(_onlinePlayers);
+        board.Controls.Add(_onlineStatus);
         layout.Controls.Add(board, 1, 0);
         if (_onlineCode is not null && _onlineClient is not null) StartWatching();
         return page;
@@ -378,7 +471,7 @@ public sealed class MainForm : Form
             {
                 await _onlineClient!.WatchAsync(_onlineCode!, update =>
                 {
-                    if (!IsDisposed && IsHandleCreated) BeginInvoke(() => ShowOnlineUpdate(update));
+                    if (!IsDisposed && IsHandleCreated) BeginInvoke(() => { if (!token.IsCancellationRequested) ShowOnlineUpdate(update); });
                 }, token);
             }
             catch (OperationCanceledException) { }
@@ -392,7 +485,7 @@ public sealed class MainForm : Form
 
     private void ShowOnlineUpdate(RoomUpdate update)
     {
-        if (_section != "Пользовательская игра") return;
+        if (_section != "Сетевая игра") return;
         if (_onlineStatus is not null)
             _onlineStatus.Text = update.Room.Finished ? $"Комната {update.Room.Code} · матч завершён" :
                 update.Room.Started ? $"Комната {update.Room.Code} · тик {update.Room.Tick}" :
@@ -400,17 +493,20 @@ public sealed class MainForm : Form
         if (_onlinePlayers is not null)
             _onlinePlayers.Text = string.Join(Environment.NewLine,
                 update.Room.Participants.Select(p => $"{p.Name}: {(p.Ready ? "готов" : "ожидает")}"));
+        if (_onlinePlayers is not null) _onlinePlayers.Visible = !update.Room.Started;
         if (update.Snapshot is not null) _board?.Show(update.Snapshot);
-        if (update.Result is { } result && _seenNetworkResults.Add(result.Id))
+        if (update.Result is { } final)
         {
-            SafeAction(() =>
-            {
-                _results.Save(result);
-                _currentResult = result;
-                _selectedResult = null;
-                Navigate("Результаты");
-            });
+            _currentResult = final;
+            ShowFinish(final, null);
+            if (!_seenNetworkResults.Contains(final.Id))
+                SafeAction(() => { _results.Save(final); _seenNetworkResults.Add(final.Id); });
         }
+    }
+
+    private void ShowFinish(MatchResult result, Action? replay, bool animate = true)
+    {
+        _board?.Finish(result, () => Navigate("Результаты", result), replay, animate);
     }
 
     private async Task OnlineAction(Func<Task> action)
@@ -421,14 +517,21 @@ public sealed class MainForm : Form
 
     private void InitializeTrainingPreview()
     {
-        _settings.ParticipantCount = 1;
-        var parse = _scriptParser.Parse(_trainingEditor?.Text ?? "вперед(1)");
-        if (parse.Program is null) return;
-        _trainingController = new ScriptController("Тренировочный скрипт", parse.Program);
-        _engine = new GameEngine(_settings, [new Participant("Мой алгоритм", "#4FD8B0", _trainingController)]);
-        _matchMode = "Тренировка";
-        _currentResult = null;
-        _savedEngine = null;
+        var settings = _settings.Copy();
+        settings.ParticipantCount = 1;
+        var parse = _scriptParser.Parse(_trainingDraft);
+        _practice = null;
+        _practiceSummary = null;
+        if (parse.Program is null)
+        {
+            ValidateTraining();
+            return;
+        }
+        var controller = new ScriptController("Тренировочный скрипт", parse.Program);
+        _practiceController = controller;
+        _practice = new GameEngine(settings, [new Participant("Мой алгоритм", "#4FD8B0", controller)]);
+        _practiceSource = _trainingDraft;
+        _practiceLines = _trainingDraft.Split('\n');
         RefreshSimulation();
     }
 
@@ -442,17 +545,25 @@ public sealed class MainForm : Form
         _trainingDiagnostics.ForeColor = parse.Diagnostics.Count == 0 ? Theme.Accent : Theme.Danger;
     }
 
+    private static string TrainingName(string key) =>
+        BuiltIn(key) is { } item ? item.Name + " (копия)" : key[7..];
+
     private void SaveTraining()
     {
         SafeAction(() =>
         {
             var name = _trainingScriptNames?.Text.Trim() ?? _trainingName;
-            _scriptStorage.Save(name, _trainingEditor?.Text ?? string.Empty);
+            if (_scriptParser.Parse(_trainingDraft).Program is null) { ValidateTraining(); return; }
+            if (_scriptStorage.ListNames().Contains(name, StringComparer.OrdinalIgnoreCase) &&
+                MessageBox.Show(this, $"Заменить алгоритм «{name}»?", "Библиотека",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _scriptStorage.Save(name, _trainingDraft);
+            InvalidateMatchPreview();
             _trainingName = name;
             if (_trainingScriptNames is not null)
             {
                 _trainingScriptNames.Items.Clear();
-                _trainingScriptNames.Items.AddRange(_scriptStorage.ListNames().Cast<object>().ToArray());
+                _trainingScriptNames.Items.AddRange(AvailableAlgorithms().Cast<object>().ToArray());
                 _trainingScriptNames.Text = name;
             }
             if (_trainingDiagnostics is not null) { _trainingDiagnostics.Text = "✓ Алгоритм сохранён в локальной библиотеке."; _trainingDiagnostics.ForeColor = Theme.Accent; }
@@ -463,88 +574,134 @@ public sealed class MainForm : Form
     {
         SafeAction(() =>
         {
-            var parse = _scriptParser.Parse(_trainingEditor?.Text ?? string.Empty);
-            if (parse.Program is null) throw new InvalidOperationException(string.Join(Environment.NewLine, parse.Diagnostics));
+            bool restart = _running || _practice is null || _practice.IsFinished || _practiceSource != _trainingDraft;
             Pause();
-            _settings.ParticipantCount = 1;
-            _trainingController = new ScriptController("Тренировочный скрипт", parse.Program);
-            _engine = new GameEngine(_settings, [new Participant("Мой алгоритм", "#4FD8B0", _trainingController)]);
-            _matchMode = "Тренировка";
-            _currentResult = null;
-            _savedEngine = null;
-            RefreshSimulation();
+            if (restart) InitializeTrainingPreview();
             Resume();
         });
     }
 
     private Control BuildSetup()
     {
-        var page = Page("Новый турнир", "Настройте базовые параметры арены и запустите тестовый матч");
+        var page = Page("Новый турнир", "Можно сразу запустить матч или выбрать свои настройки и стратегии.");
         var column = PageBody(page);
-        var card = new CardPanel { Dock = DockStyle.Top, Height = 420 };
-        card.Controls.Add(Label("Параметры матча", 16, FontStyle.Bold, Theme.Text, 20, 20, 500));
-        card.Controls.Add(Label("Размеры и скорость можно менять перед каждым запуском.", 10,
-            FontStyle.Regular, Theme.Muted, 54, 20, 600));
+        var settings = new TableLayoutPanel { Height = 396, ColumnCount = 2, RowCount = 1 };
+        settings.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 477));
+        settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0,0,12,0) };
+        card.Controls.Add(Label("Параметры матча", 15, FontStyle.Bold, Theme.Text, 20, 20, 425));
+        card.Controls.Add(Label("Выберите размеры поля и количество змеек.", 10,
+            FontStyle.Regular, Theme.Muted, 54, 20, 425));
 
-        var width = Input(card, "Ширина поля", _settings.Width, 16, 80, 108, 20);
-        var height = Input(card, "Высота поля", _settings.Height, 12, 60, 108, 245);
-        var players = Input(card, "Участники", _settings.ParticipantCount, 2, 4, 196, 20);
-        var speed = Input(card, "Интервал тика (мс)", _settings.TickMilliseconds, 40, 1000, 196, 245);
-        var maxTicks = Input(card, "Лимит тиков", _settings.MaxTicks, 50, 10000, 284, 20);
-        var save = new StyledButton("Сохранить настройки") { Location = new Point(20, 354), Size = new Size(190, 44) };
-        var run = new StyledButton("Запустить матч", true) { Location = new Point(220, 354), Size = new Size(190, 44) };
+        var draft = _setupDraft ??= _settings.Copy();
+        var width = Input(card, "Ширина поля", draft.Width, 16, 80, 84, 20);
+        var height = Input(card, "Высота поля", draft.Height, 12, 60, 84, 245);
+        var players = Input(card, "Количество участников", draft.ParticipantCount, 2, 4, 160, 20, 425);
+
+        var toggle = new StyledButton("Расширенные настройки  ▾") { Bounds = new Rectangle(20, 240, 425, 42) };
+        var advanced = new Panel { Bounds = new Rectangle(20, 294, 425, 64), Visible = false };
+        var speed = Input(advanced, "Интервал тика (мс)", draft.TickMilliseconds, 40, 1000, 0, 0);
+        var maxTicks = Input(advanced, "Лимит тиков", draft.MaxTicks, 50, 10000, 0, 225);
+        var reset = new StyledButton("По умолчанию") { Bounds = new Rectangle(290, 240, 155, 42), Visible = false };
+        reset.Click += (_, _) =>
+        {
+            var defaults = new ArenaSettings();
+            speed.Value = defaults.TickMilliseconds;
+            maxTicks.Value = defaults.MaxTicks;
+        };
+        card.Controls.AddRange([toggle, reset, advanced]);
+        var save = new StyledButton("Сохранить настройки") { Size = new Size(200, 44) };
+        var run = new StyledButton("Запустить матч", true) { Size = new Size(200, 44) };
+        void ReadInputs()
+        {
+            draft.Width = (int)width.Value;
+            draft.Height = (int)height.Value;
+            draft.ParticipantCount = (int)players.Value;
+            draft.TickMilliseconds = (int)speed.Value;
+            draft.MaxTicks = (int)maxTicks.Value;
+        }
+        foreach (var input in new[] { width, height, players, speed, maxTicks })
+            input.ValueChanged += (_, _) => ReadInputs();
+
         void Apply()
         {
-            _settings.Width = (int)width.Value;
-            _settings.Height = (int)height.Value;
-            _settings.ParticipantCount = (int)players.Value;
-            _settings.TickMilliseconds = (int)speed.Value;
-            _settings.MaxTicks = (int)maxTicks.Value;
-            _settings.PlayerAlgorithms = [.. _playerChoices];
+            ReadInputs();
+            draft.PlayerAlgorithms = [.. _playerChoices];
+            foreach (var key in draft.PlayerAlgorithms.Take(draft.ParticipantCount))
+                _ = ControllerFor(key);
+            _store.Save(draft);
+            _settings = draft.Copy();
             _timer.Interval = _settings.TickMilliseconds;
-            _store.Save(_settings);
+            InvalidateMatchPreview();
         }
         save.Click += (_, _) => SafeAction(() => { Apply(); MessageBox.Show(this, "Настройки сохранены.", "Snake Arena"); });
         run.Click += (_, _) => SafeAction(() => { Apply(); StartNewMatch(); });
         card.Controls.Add(save);
         card.Controls.Add(run);
-        column.Controls.Add(card);
+        settings.Controls.Add(card);
+        column.Controls.Add(settings);
 
-        var algorithms = new CardPanel { Dock = DockStyle.Top, Height = 320 };
-        algorithms.Controls.Add(Label("Алгоритмы участников", 15, FontStyle.Bold, Theme.Text, 18, 18, 600));
-        algorithms.Controls.Add(Label("Выберите отдельную стратегию для каждой змейки.", 10,
-            FontStyle.Regular, Theme.Muted, 52, 18, 700));
+        var algorithms = new CardPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        algorithms.Controls.Add(Label("Алгоритмы участников", 15, FontStyle.Bold, Theme.Text, 20, 20, 270));
+        algorithms.Controls.Add(Label("Выберите стратегию для каждой змейки.", 10,
+            FontStyle.Regular, Theme.Muted, 54, 20, 270));
+        var rows = new List<Panel>();
+        var available = AvailableAlgorithms();
         for (int i = 0; i < 4; i++)
         {
             int playerIndex = i;
-            int y = 96 + i * 53;
-            algorithms.Controls.Add(Label($"Участник {i + 1}", 10, FontStyle.Bold, Theme.Text, y + 4, 18, 180));
-            var choice = new ComboBox
+            var row = new Panel { Location = new Point(20, 84 + i * 76), Height = 64 };
+            row.Controls.Add(Label($"Участник {i + 1}", 10, FontStyle.Bold, Theme.Text, 0, 0, 180));
+            var choice = new ArenaCombo
             {
-                Location = new Point(210, y), Size = new Size(310, 30),
+                Location = new Point(0, 26), Size = new Size(260, 30),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text, Font = Theme.Font(10)
             };
+            row.Resize += (_, _) => choice.Width = row.ClientSize.Width;
             StyleDropDown(choice);
-            choice.Items.AddRange(AvailableAlgorithms().Cast<object>().ToArray());
+            choice.Items.AddRange(available.Cast<object>().ToArray());
             choice.SelectedItem = choice.Items.Cast<AlgorithmChoice>().FirstOrDefault(x => x.Key == _playerChoices[i]);
-            if (choice.SelectedIndex < 0) choice.SelectedIndex = i % 2 == 0 ? 0 : 1;
-            choice.Enabled = i < players.Value;
-            players.ValueChanged += (_, _) => choice.Enabled = playerIndex < players.Value;
+            if (choice.SelectedIndex < 0) choice.SelectedItem = available.First(x => x.Key == (i % 2 == 0 ? CarefulChoice : WallChoice));
+            _playerChoices[i] = ((AlgorithmChoice)choice.SelectedItem!).Key;
+
             choice.SelectedIndexChanged += (_, _) =>
             {
                 if (choice.SelectedItem is AlgorithmChoice selected) _playerChoices[playerIndex] = selected.Key;
             };
-            algorithms.Controls.Add(choice);
+            row.Controls.Add(choice);
+            rows.Add(row);
+            algorithms.Controls.Add(row);
         }
-        column.Controls.Add(algorithms);
+        algorithms.Resize += (_, _) =>
+        {
+            foreach (var row in rows) row.Width = Math.Max(100, algorithms.ClientSize.Width - 40);
+        };
+        settings.Controls.Add(algorithms);
 
-        var info = new CardPanel { Dock = DockStyle.Top, Height = 134 };
-        info.Controls.Add(Label("Библиотека алгоритмов", 14, FontStyle.Bold, Theme.Text, 20, 16, 600));
-        var description = Label("Сохраните скрипт в тренировке, затем выберите его для участника выше. Каждый участник получает собственный экземпляр алгоритма.",
-            10, FontStyle.Regular, Theme.Muted, 57, 16, 880);
-        description.Height = 60;
-        info.Controls.Add(description);
+        bool expanded = false;
+        void UpdateLayout()
+        {
+            for (int i = 0; i < rows.Count; i++) rows[i].Visible = i < players.Value;
+            toggle.Text = expanded ? "Расширенные настройки  ▴" : "Расширенные настройки  ▾";
+            toggle.Width = expanded ? 258 : 425;
+            advanced.Visible = reset.Visible = expanded;
+            settings.Height = expanded ? 438 : players.Value == 4 ? 396 : 366;
+            save.Location = new Point(20, settings.Height - 64);
+            run.Location = new Point(245, settings.Height - 64);
+        }
+        players.ValueChanged += (_, _) => UpdateLayout();
+        toggle.Click += (_, _) => { expanded = !expanded; UpdateLayout(); };
+        UpdateLayout();
+
+        var info = new CardPanel { Dock = DockStyle.Top, Height = 118 };
+        info.Controls.Add(Label("Библиотека алгоритмов", 14, FontStyle.Bold, Theme.Text, 20, 20, 600));
+        info.Controls.Add(Label("Напишите стратегию и выберите её в списке участников.",
+            10, FontStyle.Regular, Theme.Muted, 60, 20, 490));
+        var library = new StyledButton("Мои алгоритмы") { Size = new Size(180, 42) };
+        info.Resize += (_, _) => library.Location = new Point(info.Width - 200, 38);
+        library.Click += (_, _) => Navigate("Алгоритмы");
+        info.Controls.Add(library);
         column.Controls.Add(info);
         return page;
     }
@@ -555,86 +712,49 @@ public sealed class MainForm : Form
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
-            BackColor = Theme.Background, Padding = new Padding(28, 0, 28, 24)
+            BackColor = Theme.Background, Margin = Padding.Empty, Padding = new Padding(28, 0, 28, 24)
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 290));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         ((TableLayoutPanel)page.Tag!).Controls.Add(root, 0, 1);
 
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(0, 10, 0, 6) };
         var start = new StyledButton("Старт", true) { Width = 90 };
-        start.Click += (_, _) => { if (_engine is null || _engine.IsFinished) StartNewMatch(); else Resume(); };
+        start.Click += (_, _) => { if (ActiveEngine is null || ActiveEngine.IsFinished) StartNewMatch(); else Resume(); };
         var pause = new StyledButton("Пауза") { Width = 90 };
         pause.Click += (_, _) => Pause();
         var step = new StyledButton("Шаг") { Width = 90 };
-        step.Click += (_, _) => { Pause(); if (_engine is null) CreateMatch(); Advance(); };
+        step.Click += (_, _) => SafeAction(() => { Pause(); if (_match is null || _match.IsFinished) CreateMatch(); Advance(); });
         var restart = new StyledButton("Заново") { Width = 100 };
         restart.Click += (_, _) => StartNewMatch();
         var stop = new StyledButton("Стоп") { Width = 90 };
-        stop.Click += (_, _) => { Pause(); _engine = null; Navigate("Симуляция"); };
-        toolbar.Controls.AddRange([start, pause, step, restart, stop]);
+        stop.Click += (_, _) => { Pause(); _match = null; Navigate("Симуляция"); };
+        var toolbar = ButtonRow(start, pause, step, restart, stop);
+        toolbar.Margin = new Padding(0, 0, 12, 20);
         root.Controls.Add(toolbar, 0, 0);
 
         _tickLabel = Label("ТИК 0000", 11, FontStyle.Bold, Theme.Accent, 22, 0, 180);
         _tickLabel.Dock = DockStyle.Fill;
+        _tickLabel.Margin = new Padding(0,14,0,20);
         _tickLabel.TextAlign = ContentAlignment.MiddleRight;
         root.Controls.Add(_tickLabel, 1, 0);
 
-        var boardCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8) };
+        var boardCard = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0,0,12,0), Padding = new Padding(8) };
         _board = new ArenaBoard();
         boardCard.Controls.Add(_board);
         root.Controls.Add(boardCard, 0, 1);
-        var playerCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14) };
+        var playerCard = new CardPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(16) };
         var playerHeader = Label("УЧАСТНИКИ", 10, FontStyle.Bold, Theme.Muted, 14, 12, 220);
-        _playersPanel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, AutoScroll = true, BackColor = Theme.Surface,
-            Padding = new Padding(0, 44, 0, 0)
-        };
+        _playersPanel = new VerticalStackPanel(0) { BackColor = Theme.Surface };
         playerCard.Controls.Add(_playersPanel);
         playerCard.Controls.Add(playerHeader);
-        playerHeader.BringToFront();
+        playerHeader.Dock = DockStyle.Top;
+        _playersPanel.BringToFront();
         root.Controls.Add(playerCard, 1, 1);
 
-        if (_engine is null) CreateMatch();
+        if (_match is null) SafeAction(CreateMatch);
         RefreshSimulation();
-        return page;
-    }
-
-    private Control BuildAlgorithms()
-    {
-        var page = Page("Алгоритмы", "Независимые стратегии управления змейками");
-        var column = PageBody(page);
-        foreach (var (name, desc, color) in new[]
-        {
-            ("Осторожный", "Движется прямо, пока клетка свободна. Затем ищет поворот влево или вправо.", Theme.Accent),
-            ("Обход стены", "Предпочитает правый поворот, а при блокировке продолжает прямо или поворачивает влево.", Theme.Gold)
-        })
-        {
-            var card = new CardPanel { Dock = DockStyle.Top, Height = 125 };
-            card.Controls.Add(Label("●  " + name, 15, FontStyle.Bold, color, 20, 16, 600));
-            card.Controls.Add(Label(desc, 10, FontStyle.Regular, Theme.Muted, 58, 20, 850));
-            column.Controls.Add(card);
-        }
-        foreach (var name in _scriptStorage.ListNames())
-        {
-            var saved = new CardPanel { Height = 95 };
-            saved.Controls.Add(Label("●  " + name, 14, FontStyle.Bold, Theme.Accent, 14, 16, 550));
-            saved.Controls.Add(Label("Сохранённый алгоритм • .snake", 9, FontStyle.Regular, Theme.Muted, 52, 18, 550));
-            var edit = new StyledButton("Открыть в тренировке") { Size = new Size(190, 42) };
-            saved.Resize += (_, _) => edit.Location = new Point(saved.ClientSize.Width - 210, 24);
-            edit.Click += (_, _) => SafeAction(() =>
-            {
-                _trainingName = name;
-                _trainingDraft = _scriptStorage.LoadNamed(name);
-                Navigate("Тренировка");
-            });
-            saved.Controls.Add(edit);
-            column.Controls.Add(saved);
-        }
         return page;
     }
 
@@ -645,10 +765,22 @@ public sealed class MainForm : Form
         var selected = _selectedResult ?? _currentResult;
         if (selected is null)
         {
+            try { selected = _results.List().FirstOrDefault(); }
+            catch (Exception ex)
+            {
+                var error = new CardPanel { Height = 110 };
+                error.Controls.Add(Label("Не удалось загрузить результаты: " + ex.Message,
+                    10, FontStyle.Regular, Theme.Danger, 20, 20, 710));
+                column.Controls.Add(error);
+                return page;
+            }
+        }
+        if (selected is null)
+        {
             var empty = new CardPanel { Dock = DockStyle.Top, Height = 175 };
-            empty.Controls.Add(Label("Нет выбранного результата", 18, FontStyle.Bold, Theme.Text, 24, 22, 700));
+            empty.Controls.Add(Label("Нет выбранного результата", 18, FontStyle.Bold, Theme.Text, 24, 20, 700));
             empty.Controls.Add(Label("Завершите матч или выберите запись в истории.",
-                10, FontStyle.Regular, Theme.Muted, 69, 22, 700));
+                10, FontStyle.Regular, Theme.Muted, 69, 20, 700));
             var open = new StyledButton("Открыть историю", true) { Location = new Point(20, 110), Size = new Size(210, 42) };
             open.Click += (_, _) => Navigate("История");
             empty.Controls.Add(open);
@@ -656,19 +788,19 @@ public sealed class MainForm : Form
             return page;
         }
         var winner = new CardPanel { Dock = DockStyle.Top, Height = 130 };
-        winner.Controls.Add(Label("ПОБЕДИТЕЛЬ МАТЧА", 10, FontStyle.Bold, Theme.Gold, 18, 18, 500));
-        winner.Controls.Add(Label(selected.Winner, 23, FontStyle.Bold, Theme.Text, 48, 18, 700));
+        winner.Controls.Add(Label("ИТОГ МАТЧА", 10, FontStyle.Bold, Theme.Gold, 18, 20, 500));
+        winner.Controls.Add(Label(selected.Winner, 23, FontStyle.Bold, Theme.Text, 44, 20, 700));
         winner.Controls.Add(Label($"{selected.Mode}  •  {selected.FinishedAt.ToLocalTime():dd.MM.yyyy HH:mm}  •  {selected.Ticks} тиков",
-            10, FontStyle.Regular, Theme.Muted, 94, 18, 700));
+            10, FontStyle.Regular, Theme.Muted, 90, 20, 700));
         column.Controls.Add(winner);
         foreach (var result in selected.Players)
         {
-            var row = new CardPanel { Dock = DockStyle.Top, Height = 98 };
+            var row = new CardPanel { Dock = DockStyle.Top, Height = 112 };
             row.Controls.Add(Label($"{result.Place:00}    {result.Name}", 13, FontStyle.Bold,
-                ColorTranslator.FromHtml(result.ColorHex), 15, 16, 300));
+                ColorTranslator.FromHtml(result.ColorHex), 12, 20, 700));
             row.Controls.Add(Label($"{result.Score} очков  •  длина {result.Length}  •  {result.TicksSurvived} тиков  •  еда {result.FoodEaten}  •  бонусы {result.BonusesCollected}",
-                10, FontStyle.Regular, Theme.Text, 43, 16, 850));
-            row.Controls.Add(Label(result.EliminationReason, 9, FontStyle.Regular, Theme.Muted, 70, 16, 850));
+                10, FontStyle.Regular, Theme.Text, 46, 20, 730));
+            row.Controls.Add(Label(result.EliminationReason, 9, FontStyle.Regular, Theme.Muted, 74, 20, 730));
             column.Controls.Add(row);
         }
         var history = new StyledButton("Все матчи", true) { Width = 180, Height = 46 };
@@ -700,14 +832,19 @@ public sealed class MainForm : Form
             }
             foreach (var match in matches)
             {
-                var row = new CardPanel { Height = 102 };
+                var row = new CardPanel { Height = 96 };
                 row.Controls.Add(Label($"{match.FinishedAt.ToLocalTime():dd.MM.yyyy HH:mm}   •   {match.Mode}",
-                    11, FontStyle.Bold, Theme.Text, 13, 16, 650));
-                row.Controls.Add(Label($"Победитель: {match.Winner}   •   {match.Players.Count} участников   •   {match.Ticks} тиков",
-                    10, FontStyle.Regular, Theme.Muted, 48, 16, 700));
+                    11, FontStyle.Bold, Theme.Text, 16, 20, 650));
+                row.Controls.Add(Label($"Итог: {match.Winner}   •   {match.Players.Count} участников   •   {match.Ticks} тиков",
+                    10, FontStyle.Regular, Theme.Muted, 50, 20, 700));
                 var open = new StyledButton("Открыть") { Size = new Size(130, 42) };
-                row.Resize += (_, _) => open.Location = new Point(row.ClientSize.Width - 150, 28);
-                open.Click += (_, _) => { _selectedResult = match; Navigate("Результаты"); };
+                row.Resize += (_, _) =>
+                {
+                    open.Location = new Point(row.ClientSize.Width - 150, 27);
+                    foreach (var label in row.Controls.OfType<Label>())
+                        label.Width = Math.Max(1, open.Left - label.Left - 12);
+                };
+                open.Click += (_, _) => Navigate("Результаты", match);
                 row.Controls.Add(open);
                 column.Controls.Add(row);
             }
@@ -725,34 +862,45 @@ public sealed class MainForm : Form
     private void CreateMatch()
     {
         if (_settings.ParticipantCount < 2) _settings.ParticipantCount = 4;
-        _matchMode = "Локальный матч";
-        _currentResult = null;
         _selectedResult = null;
-        _savedEngine = null;
-        _trainingController = null;
         var colors = new[] { "#4FD8B0", "#F5A86C", "#8BA7FF", "#DE8CED" };
         var participants = Enumerable.Range(0, _settings.ParticipantCount)
-            .Select(i => new Participant($"Алгоритм {i + 1}", colors[i],
-                ControllerFor(_playerChoices[i])))
+            .Select(i =>
+            {
+                var controller = ControllerFor(_playerChoices[i]);
+                return new Participant($"{i + 1} · {controller.Name}", colors[i], controller);
+            })
             .ToArray();
-        _engine = new GameEngine(_settings, participants);
+        _match = new GameEngine(_settings, participants);
+        _matchSummary = null;
     }
 
     private IReadOnlyList<AlgorithmChoice> AvailableAlgorithms() =>
     [
-        new(CarefulChoice, "Осторожный (встроенный)"),
-        new(WallChoice, "Обход стены (встроенный)"),
-        .. _scriptStorage.ListNames().Select(name => new AlgorithmChoice("script:" + name, name + " (.snake)"))
+        .. _scriptStorage.ListNames().Select(name => new AlgorithmChoice("script:" + name, name + " · мой")),
+        .. BuiltInScript.All.Select(item => new AlgorithmChoice(item.Key, item.Name + " · встроенный"))
     ];
+
+    private static BuiltInScript? BuiltIn(string key) => BuiltInScript.All.FirstOrDefault(x => x.Key == key);
+
+    private string SourceFor(string key)
+    {
+        if (BuiltIn(key) is { } item)
+        {
+            try { return _overrides.LoadNamed(item.Name).ReplaceLineEndings("\n"); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return item.Original;
+            }
+        }
+        if (key.StartsWith("script:", StringComparison.Ordinal)) return _scriptStorage.LoadNamed(key[7..]);
+        throw new InvalidOperationException("Неизвестный алгоритм участника.");
+    }
 
     private IAlgorithmController ControllerFor(string key)
     {
-        if (key == CarefulChoice) return new CarefulController();
-        if (key == WallChoice) return new WallFollowerController();
-        if (!key.StartsWith("script:", StringComparison.Ordinal))
-            throw new InvalidOperationException("Неизвестный алгоритм участника.");
-        var name = key[7..];
-        var parsed = _scriptParser.Parse(_scriptStorage.LoadNamed(name));
+        var parsed = _scriptParser.Parse(SourceFor(key));
+        var name = BuiltIn(key)?.Name ?? key[7..];
         if (parsed.Program is null)
             throw new InvalidOperationException($"Алгоритм «{name}»: {parsed.Diagnostics[0]}");
         return new ScriptController(name, parsed.Program);
@@ -777,7 +925,7 @@ public sealed class MainForm : Form
 
     private void Resume()
     {
-        if (_engine is null || _engine.IsFinished) return;
+        if (ActiveEngine is null || ActiveEngine.IsFinished) return;
         _timer.Interval = _settings.TickMilliseconds;
         _running = true;
         _timer.Start();
@@ -793,57 +941,76 @@ public sealed class MainForm : Form
 
     private void Advance()
     {
-        if (_engine is null) return;
+        if (ActiveEngine is null || ActiveEngine.IsFinished) return;
         SafeAction(() =>
         {
-            _engine.Step();
+            ActiveEngine.Step();
             RefreshSimulation();
-            if (_engine.IsFinished)
+            if (ActiveEngine.IsFinished)
             {
                 Pause();
-                if (_savedEngine != _engine)
-                {
-                    _currentResult = MatchResult.FromSnapshot(_engine.Snapshot(), _matchMode);
-                    _results.Save(_currentResult);
-                    _savedEngine = _engine;
-                }
+                bool training = _section == "Тренировка";
+                var result = MatchResult.FromSnapshot(ActiveEngine.Snapshot(), training ? "Тренировка" : "Локальный матч");
+                _currentResult = result;
                 _selectedResult = null;
-                Navigate("Результаты");
+                if (training) _practiceSummary = result;
+                else _matchSummary = result;
+                ShowFinish(result, training ? StartTraining : StartNewMatch);
+                _results.Save(result);
             }
         });
     }
 
     private void RefreshSimulation()
     {
-        if (_engine is null) return;
-        var snapshot = _engine.Snapshot();
+        if (ActiveEngine is null) return;
+        var snapshot = ActiveEngine.Snapshot();
         _board?.Show(snapshot);
+        if (snapshot.IsFinished)
+        {
+            bool training = _section == "Тренировка";
+            if ((training ? _practiceSummary : _matchSummary) is { } summary)
+                ShowFinish(summary, training ? StartTraining : StartNewMatch, animate: false);
+        }
+        if (_section == "Тренировка" && _practiceController is { CurrentLine: > 0 } script &&
+            _trainingDiagnostics is not null && _practiceSource == _trainingDraft)
+        {
+            var command = _practiceLines[script.CurrentLine - 1].Trim();
+            _trainingDiagnostics.ForeColor = Theme.Accent;
+            _trainingDiagnostics.Text = $"Тик {snapshot.Tick}   ·   Строка {script.CurrentLine}   ·   {command}";
+        }
         if (_tickLabel is not null) _tickLabel.Text = $"ТИК {snapshot.Tick:0000}";
         if (_playersPanel is not null)
         {
-            _playersPanel.Controls.Clear();
-            foreach (var snake in snapshot.Snakes)
+            var cards = _playersPanel.Controls;
+            while (cards.Count > snapshot.Snakes.Count) cards[0].Dispose();
+            for (int i = 0; i < snapshot.Snakes.Count; i++)
             {
-                var card = new Panel { BackColor = Theme.SurfaceAlt, Width = 220, Height = 94, Margin = new Padding(2, 2, 2, 10) };
-                var name = Label("●  " + snake.Name, 11, FontStyle.Bold,
-                    ColorTranslator.FromHtml(snake.ColorHex), 8, 11, 200);
-                var score = Label($"{snake.Score} очков  •  длина {snake.Length}", 9,
-                    FontStyle.Regular, Theme.Text, 36, 12, 200);
-                var algorithm = Label(snake.IsActive ? snake.AlgorithmName : snake.EliminationReason, 9,
-                    FontStyle.Regular, snake.IsActive ? Theme.Muted : Theme.Danger, 62, 12, 200);
-                name.Height = score.Height = algorithm.Height = 24;
-                card.Controls.Add(name);
-                card.Controls.Add(score);
-                card.Controls.Add(algorithm);
-                _playersPanel.Controls.Add(card);
+                if (i == cards.Count)
+                {
+                    var card = new CardPanel { BackColor = Theme.SurfaceAlt, Height = 110 };
+                    card.Controls.Add(Label("", 11, FontStyle.Bold, Theme.Text, 8, 12, 200));
+                    card.Controls.Add(Label("", 9, FontStyle.Regular, Theme.Text, 36, 12, 200));
+                    card.Controls.Add(Label("", 9, FontStyle.Regular, Theme.Muted, 62, 12, 200));
+                    foreach (Control label in card.Controls) label.Height = 24;
+                    card.Controls[2].Height = 42;
+                    cards.Add(card);
+                }
+                var snake = snapshot.Snakes[i];
+                var labels = cards[i].Controls;
+                labels[0].Text = "●  " + snake.Name;
+                labels[0].ForeColor = ColorTranslator.FromHtml(snake.ColorHex);
+                labels[1].Text = $"{snake.Score} очков  •  длина {snake.Length}";
+                labels[2].Text = snake.IsActive && !snapshot.IsFinished ? "На арене" : snake.EliminationReason;
+                labels[2].ForeColor = snake.IsActive ? Theme.Muted : Theme.Danger;
             }
         }
         UpdateStatus();
     }
 
-    private void UpdateStatus() => _topStatus.Text = _running ? "●  МАТЧ ИДЁТ" :
-        _engine?.IsFinished == true ? "●  МАТЧ ЗАВЕРШЁН" :
-        _engine?.Tick > 0 ? "●  ПАУЗА" : "●  ГОТОВО К ЗАПУСКУ";
+    private void UpdateStatus() => _topStatus.Text = !TrainingTabs.Contains(_section) ? "" : _running ? "●  МАТЧ ИДЁТ" :
+        ActiveEngine?.IsFinished == true ? (_section == "Тренировка" ? "●  ТРЕНИРОВКА ЗАВЕРШЕНА" : "●  МАТЧ ЗАВЕРШЁН") :
+        ActiveEngine?.Tick > 0 ? "●  ПАУЗА" : "●  ГОТОВО К ЗАПУСКУ";
 
     private void SafeAction(Action action)
     {
@@ -864,54 +1031,87 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.Controls.Add(layout);
         page.Tag = layout;
-        var head = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 0, 28, 0) };
-        head.Controls.Add(Label(title, 22, FontStyle.Bold, Theme.Text, 0, 0, 900));
-        head.Controls.Add(Label(subtitle, 10, FontStyle.Regular, Theme.Muted, 42, 1, 900));
+        var head = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        head.Controls.Add(Label(title, 22, FontStyle.Bold, Theme.Text, 0, 28, 760));
+        head.Controls.Add(Label(subtitle, 10, FontStyle.Regular, Theme.Muted, 44, 28, 760));
         layout.Controls.Add(head, 0, 0);
         return page;
     }
 
     private static VerticalStackPanel PageBody(Panel page)
     {
-        var body = new VerticalStackPanel();
+        var body = new VerticalStackPanel { Margin = Padding.Empty };
         ((TableLayoutPanel)page.Tag!).Controls.Add(body, 0, 1);
         return body;
     }
 
-    private static CardPanel StatCard(string title, string value, string caption)
+    private static CardPanel StatCard(string title, string value, string caption, Color color)
     {
-        var card = new CardPanel { Width = 250, Height = 145 };
-        card.Controls.Add(Label(title, 9, FontStyle.Bold, Theme.Muted, 18, 14, 210));
-        card.Controls.Add(Label(value, 23, FontStyle.Bold, Theme.Text, 48, 18, 210));
-        card.Controls.Add(Label(caption, 9, FontStyle.Regular, Theme.Muted, 108, 18, 210));
+        var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0,0,color == Theme.Violet ? 0 : 12,0) };
+        card.Controls.Add(Label(title, 9, FontStyle.Bold, Theme.Muted, 15, 20, 200));
+        card.Controls.Add(Label(value, 23, FontStyle.Bold, color, 41, 20, 210));
+        card.Controls.Add(Label(caption, 9, FontStyle.Regular, Theme.Muted, 99, 20, 220));
         return card;
     }
 
-    private static Label Label(string text, float size, FontStyle style, Color color, int y, int x, int width) => new()
+    private static Label Label(string text, float size, FontStyle style, Color color, int y, int x, int width) => new GridLabel()
     {
         Text = text, Font = Theme.Font(size, style), ForeColor = color,
         BackColor = Color.Transparent, AutoSize = false, Location = new Point(x, y),
-        Size = new Size(width, 36)
+        Size = new Size(width, size >= 20 ? 44 : size >= 13 ? 30 : 24), AutoEllipsis = true, UseMnemonic = false
     };
 
-    private static NumericUpDown Input(Control parent, string caption, int value, int minimum, int maximum, int y, int x)
+    private static Panel InputFrame(Control input, int inset)
     {
-        parent.Controls.Add(Label(caption, 10, FontStyle.Bold, Theme.Muted, y, x, 210));
-        var input = new NumericUpDown
+        var frame = new Panel { BackColor = input.BackColor, Padding = new Padding(inset) };
+        if (input is RichTextBox) input.Dock = DockStyle.Fill;
+        else
+        {
+            void Fit() => input.SetBounds(inset, (frame.Height - input.Height) / 2,
+                Math.Max(1, frame.Width - 2 * inset), input.Height);
+            frame.Resize += (_, _) => Fit();
+            input.HandleCreated += (_, _) => Fit();
+        }
+        frame.Controls.Add(input);
+        frame.Click += (_, _) => input.Focus();
+        return frame;
+    }
+
+    private static TableLayoutPanel ButtonRow(params StyledButton[] buttons)
+    {
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
+            ColumnCount = buttons.Length, RowCount = 1, Padding = new Padding(0, 14, 0, 0) };
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / buttons.Length));
+            buttons[i].Dock = DockStyle.Fill;
+            buttons[i].Margin = new Padding(i == 0 ? 0 : 5, 0, i == buttons.Length - 1 ? 0 : 5, 0);
+            row.Controls.Add(buttons[i], i, 0);
+        }
+        return row;
+    }
+
+    private static NumericUpDown Input(Control parent, string caption, int value, int minimum, int maximum, int y, int x, int fieldWidth = 200)
+    {
+        parent.Controls.Add(Label(caption, 10, FontStyle.Bold, Theme.Muted, y, x, fieldWidth));
+        var input = new ArenaNumber
         {
             Minimum = minimum, Maximum = maximum, Value = Math.Clamp(value, minimum, maximum),
-            Location = new Point(x, y + 34), Size = new Size(200, 36),
+
             Font = Theme.Font(13, FontStyle.Bold), BackColor = Theme.SurfaceAlt,
-            ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle
+            ForeColor = Theme.Text, BorderStyle = BorderStyle.None
         };
-        parent.Controls.Add(input);
+        var frame = InputFrame(input, 10);
+        frame.Bounds = new Rectangle(x, y + 26, fieldWidth, 36);
+        parent.Controls.Add(frame);
         return input;
     }
 
     private static void StyleDropDown(ComboBox combo)
     {
         combo.DrawMode = DrawMode.OwnerDrawFixed;
-        combo.ItemHeight = 24;
+        combo.ItemHeight = 30;
         combo.DrawItem += (_, e) =>
         {
             using var background = new SolidBrush((e.State & DrawItemState.Selected) != 0
@@ -919,7 +1119,7 @@ public sealed class MainForm : Form
             e.Graphics.FillRectangle(background, e.Bounds);
             if (e.Index >= 0)
                 TextRenderer.DrawText(e.Graphics, combo.Items[e.Index]?.ToString() ?? "",
-                    combo.Font, e.Bounds, Theme.Text,
+                    combo.Font, new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 14), e.Bounds.Height), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         };
     }

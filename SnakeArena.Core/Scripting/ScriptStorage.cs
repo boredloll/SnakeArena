@@ -13,8 +13,15 @@ public sealed class ScriptStorage(string directory)
 
     public void Save(string name, string source)
     {
+        var path = PathFor(name);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(PathFor(name), source, Encoding.UTF8);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, source, Encoding.UTF8);
+            File.Move(temporary, path, true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     public string Load(string path) => File.ReadAllText(path, Encoding.UTF8);
@@ -23,9 +30,10 @@ public sealed class ScriptStorage(string directory)
 
     private string PathFor(string name)
     {
-        var safe = string.Join("_", name.Trim().Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
-        if (string.IsNullOrWhiteSpace(safe) || safe is "." or "..")
-            throw new ArgumentException("Имя алгоритма пусто или недопустимо.", nameof(name));
+        var safe = name.Trim();
+        if (safe.Length == 0 || safe.EndsWith('.') || safe.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            safe.Contains('/') || safe.Contains('\\'))
+            throw new ArgumentException("Введите имя без точек на конце и недопустимых символов.");
         return Path.Combine(directory, safe + ".snake");
     }
 }

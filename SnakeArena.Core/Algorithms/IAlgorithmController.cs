@@ -22,9 +22,11 @@ public sealed class AlgorithmView
     public GridPoint Head { get; }
     public Direction Direction { get; }
     public int Tick { get; }
-    public CellKind Inspect(Direction direction)
+    public CellKind Inspect(Direction direction, int distance = 1)
     {
-        var p = Head + direction.Offset();
+        if (distance is < 1 or > 8) throw new ArgumentOutOfRangeException(nameof(distance));
+        var offset = direction.Offset();
+        var p = new GridPoint(Head.X + offset.X * distance, Head.Y + offset.Y * distance);
         return p.X < 0 || p.Y < 0 || p.X >= _cells.GetLength(0) || p.Y >= _cells.GetLength(1)
             ? CellKind.Wall : _cells[p.X, p.Y];
     }

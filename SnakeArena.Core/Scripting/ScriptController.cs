@@ -25,10 +25,16 @@ public sealed class ScriptController : IAlgorithmController
             _forwardRemaining--;
             return SnakeCommand.MoveForward;
         }
+        bool restarted = false;
         for (int guard = 0; guard < 100; guard++)
         {
-            if (_program.Instructions.Count == 0) return SnakeCommand.MoveForward;
-            if (_instructionPointer >= _program.Instructions.Count) _instructionPointer = 0;
+            if (_instructionPointer >= _program.Instructions.Count)
+            {
+                if (restarted || _program.Instructions.Count == 0)
+                    throw new ScriptExecutionException("Нет команды движения");
+                restarted = true;
+                _instructionPointer = 0;
+            }
             var instruction = _program.Instructions[_instructionPointer];
             CurrentLine = instruction.Line;
             switch (instruction.Operation)
@@ -43,6 +49,13 @@ public sealed class ScriptController : IAlgorithmController
                 case ScriptOperation.TurnRight:
                     _instructionPointer++;
                     return SnakeCommand.TurnRight;
+                case ScriptOperation.BranchFalse:
+                    _instructionPointer = instruction.Condition!.Evaluate(view)
+                        ? _instructionPointer + 1 : instruction.Argument;
+                    continue;
+                case ScriptOperation.Jump:
+                    _instructionPointer = instruction.Argument;
+                    continue;
                 case ScriptOperation.IfBlocked:
                     _instructionPointer++;
                     if (view.Inspect(view.Direction) is CellKind.Wall or CellKind.Obstacle) return SnakeCommand.TurnRight;
@@ -59,6 +72,8 @@ public sealed class ScriptController : IAlgorithmController
                     continue;
             }
         }
-        throw new InvalidOperationException("Скрипт превысил лимит команд за один тик.");
+        throw new ScriptExecutionException($"Строка {CurrentLine}: превышен лимит команд");
     }
 }
+
+internal sealed class ScriptExecutionException(string message) : Exception(message);

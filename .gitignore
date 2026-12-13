@@ -4,3 +4,7 @@
 .dotnet/
 **/settings-test.json
 SnakeArena.Server/Data/
+
+*.csproj.user
+/Data/Results/
+/SnakeArena-update-*.zip

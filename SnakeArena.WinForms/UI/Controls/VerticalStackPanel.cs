@@ -4,10 +4,14 @@ internal sealed class VerticalStackPanel : Panel
 {
     private bool _arranging;
 
-    public VerticalStackPanel()
+    private readonly int _inset;
+
+    public VerticalStackPanel(int inset = 28)
     {
+        _inset = inset;
         Dock = DockStyle.Fill;
         AutoScroll = true;
+        Theme.DarkScroll(this);
         BackColor = Theme.Background;
     }
 
@@ -18,9 +22,10 @@ internal sealed class VerticalStackPanel : Panel
         ArrangeChildren();
     }
 
-    protected override void OnResize(EventArgs e)
+    protected override void OnLayout(LayoutEventArgs e)
     {
-        base.OnResize(e);
+        ArrangeChildren();
+        base.OnLayout(e);
         ArrangeChildren();
     }
 
@@ -30,15 +35,17 @@ internal sealed class VerticalStackPanel : Panel
         _arranging = true;
         try
         {
-            int y = 4;
-            int width = Math.Max(450, ClientSize.Width - 72);
+            int y = AutoScrollPosition.Y;
+            int contentHeight = Controls.Cast<Control>().Sum(child => child.Height + 12);
+            int gutter = contentHeight > Height ? SystemInformation.VerticalScrollBarWidth + 4 : 0;
+            int width = Math.Max(1, Width - 2 * _inset - gutter);
             foreach (Control child in Controls)
             {
-                child.Location = new Point(28, y);
+                child.Location = new Point(_inset, y);
                 child.Width = width;
-                y += child.Height + 14;
+                y += child.Height + 12;
             }
-            AutoScrollMinSize = new Size(0, y + 24);
+            AutoScrollMinSize = new Size(0, contentHeight);
         }
         finally { _arranging = false; }
     }

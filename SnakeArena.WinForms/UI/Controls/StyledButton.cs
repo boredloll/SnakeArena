@@ -5,10 +5,18 @@ namespace SnakeArena.WinForms.UI.Controls;
 
 internal sealed class StyledButton : Button
 {
+    private bool _hover, _selected;
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Primary { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool Selected { get; set; }
+    public bool IsTab { get; init; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Selected
+    {
+        get => _selected;
+        set { if (_selected != value) { _selected = value; Invalidate(); } }
+    }
 
     public StyledButton(string text, bool primary = false)
     {
@@ -16,36 +24,61 @@ internal sealed class StyledButton : Button
         Primary = primary;
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        BackColor = Color.Transparent;
+        BackColor = Theme.Background;
+        SetStyle(ControlStyles.Opaque, true);
         ForeColor = Theme.Text;
         Font = Theme.Font(10, FontStyle.Bold);
         Height = 42;
         Cursor = Cursors.Hand;
         Margin = new Padding(4);
+        DoubleBuffered = ResizeRedraw = true;
+        UseMnemonic = false;
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(Parent?.BackColor ?? Theme.Background);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new Rectangle(1, 1, Width - 2, Height - 2);
-        using var path = new GraphicsPath();
-        const int radius = 12;
-        path.AddArc(rect.X, rect.Y, radius * 2, radius * 2, 180, 90);
-        path.AddArc(rect.Right - radius * 2, rect.Y, radius * 2, radius * 2, 270, 90);
-        path.AddArc(rect.Right - radius * 2, rect.Bottom - radius * 2, radius * 2, radius * 2, 0, 90);
-        path.AddArc(rect.X, rect.Bottom - radius * 2, radius * 2, radius * 2, 90, 90);
-        path.CloseFigure();
-        var fill = Primary || Selected ? Theme.Accent : Theme.SurfaceAlt;
-        if (ClientRectangle.Contains(PointToClient(Cursor.Position)) && !Primary && !Selected)
-            fill = Theme.Border;
-        using var brush = new SolidBrush(fill);
-        e.Graphics.FillPath(brush, path);
-        TextRenderer.DrawText(e.Graphics, Text, Font, rect,
-            Primary || Selected ? Theme.Background : Theme.Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        // ButtonBase reuses a graphics buffer. Repaint the entire client area,
+        // including the margins outside the rounded rectangle, on every pass.
+        var g = e.Graphics;
+        var background = Parent?.BackColor ?? Theme.Background;
+        using var brush = new SolidBrush(Color.FromArgb(255, background));
+        g.FillRectangle(brush, ClientRectangle);
+        if (Width < 8 || Height < 8) return;
+
+        bool nav = TextAlign == ContentAlignment.MiddleLeft;
+        bool hover = Enabled && _hover;
+        bool focus = Focused && ShowFocusCues;
+        var bounds = new Rectangle(1, 1, Width - 2, Height - 2);
+        int diameter = Math.Min(18, Math.Min(bounds.Width, bounds.Height));
+        using var shape = new GraphicsPath();
+        shape.AddRoundedRectangle(bounds, new Size(diameter, diameter));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        brush.Color = !Enabled ? Theme.Mix(Theme.Surface, Theme.SurfaceAlt, .35f)
+            : Primary ? (hover ? Color.Aquamarine : Theme.Accent)
+            : Selected ? Theme.Selected : hover ? Theme.Border : nav ? Theme.Sidebar : Theme.SurfaceAlt;
+        g.FillPath(brush, shape);
+        if (focus || Selected || (!nav && !Primary))
+        {
+            using var edge = new Pen(focus ? Theme.Text : Selected ? Theme.AccentDark : Theme.Border);
+            g.DrawPath(edge, shape);
+        }
+        if (nav)
+        {
+            if (Selected)
+            {
+                brush.Color = Theme.Accent;
+                g.FillRectangle(brush, 2, Height / 2 - 9, 3, 18);
+            }
+            bounds.Inflate(-15, 0);
+        }
+        var ink = !Enabled ? Theme.Muted : Primary ? Theme.Background : Selected ? Theme.Accent :
+            nav && !hover ? Theme.Muted : Theme.Text;
+        TextRenderer.DrawText(g, Text, Font, bounds, ink,
+            (nav ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) |
+            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
+            TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
     }
 
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
 }

@@ -21,8 +21,12 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore
         if (settings.Error is { } error) throw new ArgumentException(error, nameof(settings));
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var temporary = filePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Options), System.Text.Encoding.UTF8);
-        File.Move(temporary, filePath, true);
+        var temporary = $"{filePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Options), System.Text.Encoding.UTF8);
+            File.Move(temporary, filePath, true);
+        }
+        finally { File.Delete(temporary); }
     }
 }

@@ -5,4 +5,5 @@
   <Project Path="SnakeArena.Server/SnakeArena.Server.csproj" />
   <Project Path="SnakeArena.SmokeTests/SnakeArena.SmokeTests.csproj" />
   <Project Path="SnakeArena.WinForms/SnakeArena.WinForms.csproj" />
+  <Project Path="SnakeArena.WinFormsTests/SnakeArena.WinFormsTests.csproj" />
 </Solution>

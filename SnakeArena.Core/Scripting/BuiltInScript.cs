@@ -1,0 +1,27 @@
+namespace SnakeArena.Core.Scripting;
+
+public sealed record BuiltInScript(string Key, string Name, string Description)
+{
+    public const string Careful = "built:careful";
+    public const string Wall = "built:wall";
+
+    public static IReadOnlyList<BuiltInScript> All { get; } =
+    [
+        new(Careful, "Осторожный", "Идёт прямо, затем проверяет левый поворот."),
+        new(Wall, "Обход стены", "Сначала проверяет путь справа."),
+        new("built:collector", "Собиратель", "Ищет еду и бонусы в соседних клетках."),
+        new("built:square", "Квадрат", "Повторяет маршрут с четырьмя поворотами."),
+        new("built:north", "Север", "Дуэль 30 × 22 · участник 1 против «Юга»."),
+        new("built:south", "Юг", "Дуэль 30 × 22 · участник 2 против «Севера».")
+    ];
+
+    public string Original { get; } = ReadSource(Name);
+
+    private static string ReadSource(string name)
+    {
+        using var stream = typeof(BuiltInScript).Assembly.GetManifestResourceStream(name + ".snake")
+            ?? throw new InvalidOperationException($"Нет исходного кода «{name}».");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().ReplaceLineEndings("\n");
+    }
+}

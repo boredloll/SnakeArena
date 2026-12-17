@@ -1,11 +1,12 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using SnakeArena.Network.Contracts;
 using SnakeArena.Network.Rooms;
 using SnakeArena.Core.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
+// Сервер запускается обычным пользователем без права записи в журнал Windows.
+builder.Logging.ClearProviders().AddConsole().AddDebug();
 builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://127.0.0.1:5055");
 builder.Services.AddSingleton<RoomRegistry>();
 builder.Services.AddSingleton<IMatchResultStore>(_ => new JsonMatchResultStore(
@@ -23,6 +24,8 @@ app.MapPost("/rooms/{code}/ready", (string code, ReadyRequest request, RoomRegis
     Execute(() => rooms.SetReady(code, request)));
 app.MapPost("/rooms/{code}/start", (string code, StartRoomRequest request, RoomRegistry rooms) =>
     Execute(() => rooms.Start(code, request)));
+app.MapPost("/rooms/{code}/leave", (string code, LeaveRoomRequest request, RoomRegistry rooms) =>
+    Execute(() => rooms.Leave(code, request)));
 app.MapGet("/rooms/{code}", (string code, RoomRegistry rooms) => Execute(() => rooms.Get(code)));
 app.MapGet("/rooms/{code}/snapshot", (string code, RoomRegistry rooms) => Execute(() => rooms.Snapshot(code)));
 app.MapGet("/results", (IMatchResultStore results) => Results.Ok(results.List()));
@@ -35,26 +38,27 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
     try { rooms.Get(code); }
     catch (KeyNotFoundException) { context.Response.StatusCode = 404; return; }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    var previous = "";
+    long revision = 0;
     using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
     try
     {
         do
         {
-            var room = rooms.Get(code);
-            var snapshot = rooms.Snapshot(code);
-            var result = rooms.PublishedResult(code);
-            var key = $"{room.Participants.Count}:{room.Participants.Count(p => p.Ready)}:{room.Started}:{room.Tick}:{result?.Id}";
-            if (key != previous)
+            if (rooms.ReadUpdate(code, ref revision) is { } update)
             {
-                var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new RoomUpdate(room, snapshot, result)));
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(update);
                 await socket.SendAsync(bytes, WebSocketMessageType.Text, true, context.RequestAborted);
-                previous = key;
+                if (update.Result is not null)
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, context.RequestAborted);
+                    break;
+                }
             }
         } while (socket.State == WebSocketState.Open && await timer.WaitForNextTickAsync(context.RequestAborted));
     }
     catch (OperationCanceledException) { }
     catch (WebSocketException) { }
+    catch (KeyNotFoundException) { }
 });
 
 app.Run();
@@ -68,7 +72,7 @@ static IResult Execute<T>(Func<T> action)
     catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
 }
 
-public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results) : BackgroundService
+public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results, ILogger<MatchTicker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -79,8 +83,14 @@ public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results) :
                 var snapshot = rooms.Advance(code);
                 if (snapshot?.IsFinished == true && rooms.Result(code) is { } result)
                 {
-                    results.Save(result);
-                    rooms.MarkResultSaved(code);
+                    string? warning = null;
+                    try { results.Save(result); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        logger.LogError(ex, "Не удалось записать результат {ResultId} комнаты {Code}", result.Id, code);
+                        warning = "Итог не сохранён на сервере.";
+                    }
+                    rooms.PublishResult(code, warning);
                 }
             }
     }

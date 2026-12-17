@@ -1,0 +1,314 @@
+Release + SmokeTests + Test-Network.ps1 -NoBuild -WithUI -Screenshots docs/buttons
+Определение проектов для восстановления...
+  Восстановлен .\SnakeArena.WinFormsTests\SnakeArena.WinFormsTests.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.SmokeTests\SnakeArena.SmokeTests.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.Network\SnakeArena.Network.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.Server\SnakeArena.Server.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.Core\SnakeArena.Core.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.NetworkTests\SnakeArena.NetworkTests.csproj (за 144 мс).
+  Восстановлен .\SnakeArena.WinForms\SnakeArena.WinForms.csproj (за 144 мс).
+  SnakeArena.Core -> .\SnakeArena.Core\bin\Release\net9.0\SnakeArena.Core.dll
+  SnakeArena.Network -> .\SnakeArena.Network\bin\Release\net9.0\SnakeArena.Network.dll
+  SnakeArena.SmokeTests -> .\SnakeArena.SmokeTests\bin\Release\net9.0\SnakeArena.SmokeTests.dll
+  SnakeArena.NetworkTests -> .\SnakeArena.NetworkTests\bin\Release\net9.0\SnakeArena.NetworkTests.dll
+  SnakeArena.Server -> .\SnakeArena.Server\bin\Release\net9.0\SnakeArena.Server.dll
+  SnakeArena.WinForms -> .\SnakeArena.WinForms\bin\Release\net9.0-windows\SnakeArena.WinForms.dll
+  SnakeArena.WinFormsTests -> .\SnakeArena.WinFormsTests\bin\Release\net9.0-windows\SnakeArena.WinFormsTests.dll
+
+Сборка успешно завершена.
+    Предупреждений: 0
+    Ошибок: 0
+
+Прошло времени 00:00:08.08
+History passed: damaged files isolated, concurrent writes idempotent.
+Script branches, distance, loops, explicit movement and sensors passed.
+Built-in scripts passed: all examples, 10 seeds each, original controller parity.
+Collision tests passed: shared cell, swap, food, bonus, 3/4 heads, body, self.
+60 local matches: 39 with points, 10 early finishes, 28 draws.
+Smoke tests passed: simulation, algorithm isolation, JSON settings, saved scripts.
+Room result received at tick 28.
+Room result received at tick 28.
+Room result received at tick 3.
+Network tests passed: two clients, readiness, roles, leave, rejoin, two games, storage failure = False.
+PASS Settings saved without dialog
+PASS Changing settings clears confirmation
+PASS Separate start and pause actions while running
+PASS F5 pauses before the first tick
+PASS Restart resets and runs
+PASS Stop resets without running
+PASS Step changes playback button to Resume
+PASS Pause button preserves the current step
+PASS Single tournament step
+PASS Match stays under Tournament
+PASS Playback speed changed without advancing
+PASS All player cards fit at minimum size
+PASS Resume from home
+PASS Independent training speed
+PASS Training opens editor after tournament
+PASS Movement keyword highlighted
+PASS Highlight preserves caret
+PASS Undo ignores color changes
+PASS Redo restores edited code
+PASS Reload restores colors in common prefix
+PASS Execution marker follows the loop
+PASS Independent training step
+PASS Editing pauses previous program
+PASS First invalid line selected
+PASS Diagnostic marker points to the invalid line
+PASS Invalid code cannot appear ready
+PASS Finish actions available immediately
+PASS Solo wall collision
+PASS Paused tournament restored
+PASS Tournament speed restored
+PASS Training result saved
+PASS Replay starts at the initial position
+PASS Replay can step forward
+PASS Replay can step back and pause
+PASS Replay reaches the same final state
+PASS Replay shows the executed line of the saved program
+PASS Keyboard seek updates the line marker
+PASS End jumps to the final command
+Waiting: Replay timer reaches the end
+PASS Replay stops at the last frame
+PASS Replay does not duplicate history
+PASS Replay preserves paused match
+PASS Room actions hidden before joining
+PASS Missing room code diagnosed locally
+Waiting: Create room
+PASS Host cannot launch alone
+Waiting: Join lobby
+Waiting: Guest visible
+Waiting: Both ready
+PASS Guest start hidden
+Waiting: Ready revoked
+PASS Revoked readiness disables start
+Waiting: Ready again
+Waiting: Remote finish
+Waiting: Local finish
+PASS Room identity restored on navigation
+PASS Finish card can be hidden
+PASS Network result via finish button
+PASS Two local forms saved one shared result
+Waiting: New lobby
+Waiting: Join second lobby
+Waiting: Guest closes form
+PASS Closing a lobby window frees the slot
+Waiting: Leave empty lobby
+PASS Saved script assigned
+PASS Quick start uses saved settings, not the setup draft
+PASS Draft preserved across quick start
+PASS Tournament uses the applied draft
+PASS Configured local match reaches finish
+PASS Replay includes all tournament players
+PASS Only network results visible
+PASS No local replay for an online match
+PASS Only training results visible
+PASS Only tournament results visible
+PASS Replay opens from filtered history
+PASS Home offers last result
+PASS Maximized library fully repaints buttons
+PASS Sidebar restores its background after hover
+PASS Primary button restores its border after hover
+PASS Tab restores its background after hover
+PASS Two-player game at tick 35
+PASS Buttons fully repaint reused buffers. Failed captions: 0
+PASS Button captions fit without decorative glyphs or redundant status
+WinForms PASS: 70
+
+Test-Network.ps1 -NoBuild -WithUI -FailStorage
+Room result received at tick 28.
+Room result received at tick 28.
+Room result received at tick 3.
+Network tests passed: two clients, readiness, roles, leave, rejoin, two games, storage failure = True.
+PASS Settings saved without dialog
+PASS Changing settings clears confirmation
+PASS Separate start and pause actions while running
+PASS F5 pauses before the first tick
+PASS Restart resets and runs
+PASS Stop resets without running
+PASS Step changes playback button to Resume
+PASS Pause button preserves the current step
+PASS Single tournament step
+PASS Match stays under Tournament
+PASS Playback speed changed without advancing
+PASS All player cards fit at minimum size
+PASS Resume from home
+PASS Independent training speed
+PASS Training opens editor after tournament
+PASS Movement keyword highlighted
+PASS Highlight preserves caret
+PASS Undo ignores color changes
+PASS Redo restores edited code
+PASS Reload restores colors in common prefix
+PASS Execution marker follows the loop
+PASS Independent training step
+PASS Editing pauses previous program
+PASS First invalid line selected
+PASS Diagnostic marker points to the invalid line
+PASS Invalid code cannot appear ready
+PASS Finish actions available immediately
+PASS Solo wall collision
+PASS Paused tournament restored
+PASS Tournament speed restored
+PASS Training result saved
+PASS Replay starts at the initial position
+PASS Replay can step forward
+PASS Replay can step back and pause
+PASS Replay reaches the same final state
+PASS Replay shows the executed line of the saved program
+PASS Keyboard seek updates the line marker
+PASS End jumps to the final command
+Waiting: Replay timer reaches the end
+PASS Replay stops at the last frame
+PASS Replay does not duplicate history
+PASS Replay preserves paused match
+PASS Room actions hidden before joining
+PASS Missing room code diagnosed locally
+Waiting: Create room
+PASS Host cannot launch alone
+Waiting: Join lobby
+Waiting: Guest visible
+Waiting: Both ready
+PASS Guest start hidden
+Waiting: Ready revoked
+PASS Revoked readiness disables start
+Waiting: Ready again
+Waiting: Remote finish
+Waiting: Local finish
+PASS Room identity restored on navigation
+PASS Finish card can be hidden
+PASS Network result via finish button
+PASS Two local forms saved one shared result
+Waiting: New lobby
+Waiting: Join second lobby
+Waiting: Guest closes form
+PASS Closing a lobby window frees the slot
+Waiting: Leave empty lobby
+PASS Saved script assigned
+PASS Quick start uses saved settings, not the setup draft
+PASS Draft preserved across quick start
+PASS Tournament uses the applied draft
+PASS Configured local match reaches finish
+PASS Replay includes all tournament players
+PASS Only network results visible
+PASS No local replay for an online match
+PASS Only training results visible
+PASS Only tournament results visible
+PASS Replay opens from filtered history
+PASS Home offers last result
+PASS Maximized library fully repaints buttons
+PASS Sidebar restores its background after hover
+PASS Primary button restores its border after hover
+PASS Tab restores its background after hover
+PASS Two-player game at tick 35
+PASS Buttons fully repaint reused buffers. Failed captions: 0
+PASS Button captions fit without decorative glyphs or redundant status
+WinForms PASS: 70
+
+Debug build + tests with extracted Release client and server
+Определение проектов для восстановления...
+  Все проекты обновлены для восстановления.
+  SnakeArena.Core -> .\SnakeArena.Core\bin\Debug\net9.0\SnakeArena.Core.dll
+  SnakeArena.Network -> .\SnakeArena.Network\bin\Debug\net9.0\SnakeArena.Network.dll
+  SnakeArena.SmokeTests -> .\SnakeArena.SmokeTests\bin\Debug\net9.0\SnakeArena.SmokeTests.dll
+  SnakeArena.NetworkTests -> .\SnakeArena.NetworkTests\bin\Debug\net9.0\SnakeArena.NetworkTests.dll
+  SnakeArena.Server -> .\SnakeArena.Server\bin\Debug\net9.0\SnakeArena.Server.dll
+  SnakeArena.WinForms -> .\SnakeArena.WinForms\bin\Debug\net9.0-windows\SnakeArena.WinForms.dll
+  SnakeArena.WinFormsTests -> .\SnakeArena.WinFormsTests\bin\Debug\net9.0-windows\SnakeArena.WinFormsTests.dll
+
+Сборка успешно завершена.
+    Предупреждений: 0
+    Ошибок: 0
+
+Прошло времени 00:00:03.83
+  SnakeArena.Core -> .\SnakeArena.Core\bin\Release\net9.0\SnakeArena.Core.dll
+  SnakeArena.Network -> .\SnakeArena.Network\bin\Release\net9.0\SnakeArena.Network.dll
+  SnakeArena.WinForms -> .\SnakeArena.WinForms\bin\Release\net9.0-windows\SnakeArena.WinForms.dll
+  SnakeArena.Core -> .\SnakeArena.Core\bin\Release\net9.0\SnakeArena.Core.dll
+  SnakeArena.Network -> .\SnakeArena.Network\bin\Release\net9.0\SnakeArena.Network.dll
+  SnakeArena.Server -> .\SnakeArena.Server\bin\Release\net9.0\SnakeArena.Server.dll
+Server health OK
+PASS Settings saved without dialog
+PASS Changing settings clears confirmation
+PASS Separate start and pause actions while running
+PASS F5 pauses before the first tick
+PASS Restart resets and runs
+PASS Stop resets without running
+PASS Step changes playback button to Resume
+PASS Pause button preserves the current step
+PASS Single tournament step
+PASS Match stays under Tournament
+PASS Playback speed changed without advancing
+PASS All player cards fit at minimum size
+PASS Resume from home
+PASS Independent training speed
+PASS Training opens editor after tournament
+PASS Movement keyword highlighted
+PASS Highlight preserves caret
+PASS Undo ignores color changes
+PASS Redo restores edited code
+PASS Reload restores colors in common prefix
+PASS Execution marker follows the loop
+PASS Independent training step
+PASS Editing pauses previous program
+PASS First invalid line selected
+PASS Diagnostic marker points to the invalid line
+PASS Invalid code cannot appear ready
+PASS Finish actions available immediately
+PASS Solo wall collision
+PASS Paused tournament restored
+PASS Tournament speed restored
+PASS Training result saved
+PASS Replay starts at the initial position
+PASS Replay can step forward
+PASS Replay can step back and pause
+PASS Replay reaches the same final state
+PASS Replay shows the executed line of the saved program
+PASS Keyboard seek updates the line marker
+PASS End jumps to the final command
+Waiting: Replay timer reaches the end
+PASS Replay stops at the last frame
+PASS Replay does not duplicate history
+PASS Replay preserves paused match
+PASS Room actions hidden before joining
+PASS Missing room code diagnosed locally
+Waiting: Create room
+PASS Host cannot launch alone
+Waiting: Join lobby
+Waiting: Guest visible
+Waiting: Both ready
+PASS Guest start hidden
+Waiting: Ready revoked
+PASS Revoked readiness disables start
+Waiting: Ready again
+Waiting: Remote finish
+Waiting: Local finish
+PASS Room identity restored on navigation
+PASS Finish card can be hidden
+PASS Network result via finish button
+PASS Two local forms saved one shared result
+Waiting: New lobby
+Waiting: Join second lobby
+Waiting: Guest closes form
+PASS Closing a lobby window frees the slot
+Waiting: Leave empty lobby
+PASS Saved script assigned
+PASS Quick start uses saved settings, not the setup draft
+PASS Draft preserved across quick start
+PASS Tournament uses the applied draft
+PASS Configured local match reaches finish
+PASS Replay includes all tournament players
+PASS Only network results visible
+PASS No local replay for an online match
+PASS Only training results visible
+PASS Only tournament results visible
+PASS Replay opens from filtered history
+PASS Home offers last result
+PASS Maximized library fully repaints buttons
+PASS Sidebar restores its background after hover
+PASS Primary button restores its border after hover
+PASS Tab restores its background after hover
+PASS Two-player game at tick 35
+PASS Buttons fully repaint reused buffers. Failed captions: 0
+PASS Button captions fit without decorative glyphs or redundant status
+WinForms PASS: 70

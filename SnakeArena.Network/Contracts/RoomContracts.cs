@@ -10,5 +10,7 @@ public sealed record RoomStateDto(string Code, bool Started, bool Finished, int 
 public sealed record RoomJoinedDto(string ParticipantId, RoomStateDto Room);
 public sealed record ReadyRequest(string ParticipantId, bool Ready);
 public sealed record StartRoomRequest(string ParticipantId);
+public sealed record LeaveRoomRequest(string ParticipantId);
 public sealed record GameSnapshotMessage(GameSnapshot Snapshot);
-public sealed record RoomUpdate(RoomStateDto Room, GameSnapshot? Snapshot, MatchResult? Result);
+public sealed record RoomUpdate(RoomStateDto Room, GameSnapshot? Snapshot, MatchResult? Result,
+    string? StorageWarning = null);

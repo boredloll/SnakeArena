@@ -7,7 +7,11 @@ using SnakeArena.Core.Storage;
 var builder = WebApplication.CreateBuilder(args);
 // Сервер запускается обычным пользователем без права записи в журнал Windows.
 builder.Logging.ClearProviders().AddConsole().AddDebug();
-builder.WebHost.UseUrls(builder.Configuration["urls"] ?? "http://127.0.0.1:5055");
+bool lan = args.Contains("--lan", StringComparer.OrdinalIgnoreCase) && builder.Configuration.GetValue<bool>("lan");
+var urls = lan ? LanHost.ChooseUrls() : [builder.Configuration["urls"] ?? "http://127.0.0.1:5055"];
+if (urls == null) { Environment.ExitCode = 1; return; }
+builder.WebHost.UseUrls(urls);
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton<RoomRegistry>();
 builder.Services.AddSingleton<IMatchResultStore>(_ => new JsonMatchResultStore(
     builder.Configuration["ResultsPath"] ?? Path.Combine(
@@ -26,6 +30,8 @@ app.MapPost("/rooms/{code}/start", (string code, StartRoomRequest request, RoomR
     Execute(() => rooms.Start(code, request)));
 app.MapPost("/rooms/{code}/leave", (string code, LeaveRoomRequest request, RoomRegistry rooms) =>
     Execute(() => rooms.Leave(code, request)));
+app.MapPost("/rooms/{code}/rematch", (string code, RematchRequest request, RoomRegistry rooms) =>
+    Execute(() => rooms.Rematch(code, request)));
 app.MapGet("/rooms/{code}", (string code, RoomRegistry rooms) => Execute(() => rooms.Get(code)));
 app.MapGet("/rooms/{code}/snapshot", (string code, RoomRegistry rooms) => Execute(() => rooms.Snapshot(code)));
 app.MapGet("/results", (IMatchResultStore results) => Results.Ok(results.List()));
@@ -35,22 +41,37 @@ app.MapGet("/results/{id:guid}", (Guid id, IMatchResultStore results) =>
 app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomRegistry rooms) =>
 {
     if (!context.WebSockets.IsWebSocketRequest) { context.Response.StatusCode = 400; return; }
-    try { rooms.Get(code); }
+    string? player = context.Request.Headers["X-Arena-Player"].FirstOrDefault();
+    long probe = 0;
+    try { rooms.ReadUpdate(code, ref probe, player); }
     catch (KeyNotFoundException) { context.Response.StatusCode = 404; return; }
-    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+    using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+    {
+        KeepAliveInterval = TimeSpan.FromSeconds(5),
+        KeepAliveTimeout = TimeSpan.FromSeconds(5)
+    });
+    // Keep a receive pending even in an idle lobby. This detects a closed
+    // peer, processes ping replies and ends the participant's presence.
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    var close = socket.ReceiveAsync(new ArraySegment<byte>(new byte[128]), stop.Token);
     long revision = 0;
     using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
     try
     {
         do
         {
-            if (rooms.ReadUpdate(code, ref revision) is { } update)
+            if (close.IsCompleted) break;
+            if (rooms.ReadUpdate(code, ref revision, player) is { } update)
             {
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(update);
                 await socket.SendAsync(bytes, WebSocketMessageType.Text, true, context.RequestAborted);
                 if (update.Result is not null)
                 {
                     await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, context.RequestAborted);
+                    // Cancelling a pending receive immediately would reset the TCP
+                    // connection before the last snapshot reaches the peer.
+                    stop.CancelAfter(TimeSpan.FromSeconds(2));
+                    await close;
                     break;
                 }
             }
@@ -59,9 +80,31 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
     catch (OperationCanceledException) { }
     catch (WebSocketException) { }
     catch (KeyNotFoundException) { }
+    finally
+    {
+        stop.Cancel();
+        try { await close; }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+    }
 });
 
-app.Run();
+if (lan)
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        Console.WriteLine($"Адрес сервера для друзей в вашей сети    {urls[1]}");
+        Console.WriteLine("На этом ПК запустите Start-SnakeArena.cmd и выберите «Играть по сети».");
+        Console.WriteLine("Оставьте это окно открытым. Для остановки сервера нажмите Ctrl+C.");
+    });
+}
+try { app.Run(); }
+catch (IOException ex)
+{
+    Console.Error.WriteLine("Не удалось запустить сервер. Проверьте, свободен ли порт и доступна ли сеть.");
+    Console.Error.WriteLine(ex.Message);
+    Environment.ExitCode = 1;
+}
 
 static IResult Execute<T>(Func<T> action)
 {

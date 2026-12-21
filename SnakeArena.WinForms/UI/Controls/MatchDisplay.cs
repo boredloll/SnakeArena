@@ -18,9 +18,9 @@ internal sealed class ScoreCard : Control
         AccessibleRole = AccessibleRole.StaticText;
     }
 
-    internal void UpdatePlayer(SnakeSnapshot player)
+    internal void UpdatePlayer(SnakeSnapshot player, bool showAlgorithm)
     {
-        string status = player.IsActive ? "" : player.EliminationReason;
+        string status = !player.IsActive ? player.EliminationReason : showAlgorithm ? player.AlgorithmName : "";
         string stats = $"Очки {player.Score}    ·    Длина {player.Length}";
         var color = ColorTranslator.FromHtml(player.ColorHex);
         if (_color == color && _alive == player.IsActive && Text == player.Name && _stats == stats && _status == status) return;
@@ -112,11 +112,9 @@ internal sealed class BoardLegend : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         using var font = Theme.Font(9.5f, FontStyle.Bold);
-        using var marker = new SolidBrush(Theme.Danger);
-        e.Graphics.FillEllipse(marker, 12, 14, 12, 12);
+        BoardPieces.Draw(e.Graphics, false, 9, 10, 18);
         TextRenderer.DrawText(e.Graphics, "Еда  +10", font, new Point(32, 11), Theme.Muted, TextFormatFlags.NoPadding);
-        marker.Color = Theme.Gold;
-        e.Graphics.FillRectangle(marker, 110, 14, 12, 12);
+        BoardPieces.Draw(e.Graphics, true, 107, 10, 18);
         TextRenderer.DrawText(e.Graphics, "Бонус  +25", font, new Point(130, 11), Theme.Muted, TextFormatFlags.NoPadding);
     }
 }

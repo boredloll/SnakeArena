@@ -34,6 +34,29 @@ Check(registry.ActiveCodes().Contains(code), "Active game expired");
 try { registry.Get(idle.Room.Code); throw new Exception("Abandoned lobby still exists"); }
 catch (KeyNotFoundException) { }
 
+// A lost lobby stream must not block other players indefinitely.
+var live = registry.Create(new("Ведущий", "Тест", "влево", true));
+var active = registry.Join(new(live.Room.Code, "Остался", "Тест", "влево", true));
+var silent = registry.Join(new(live.Room.Code, "Без сети", "Тест", "влево", true));
+registry.SetReady(live.Room.Code, new(silent.ParticipantId, true));
+long seen = 0;
+clock.Now = clock.Now.AddSeconds(10);
+registry.ReadUpdate(live.Room.Code, ref seen, active.ParticipantId);
+registry.ActiveCodes();
+Check(!registry.Get(live.Room.Code).Participants.Last().Ready, "Missing connection still marked ready");
+clock.Now = clock.Now.AddSeconds(28);
+registry.ReadUpdate(live.Room.Code, ref seen, active.ParticipantId);
+registry.ActiveCodes();
+Check(registry.Get(live.Room.Code).Participants.Single().Name == "Остался", "Disconnected players still occupy lobby");
+var replacement = registry.Join(new(live.Room.Code, "Ведущий", "Тест", "влево"));
+registry.SetReady(live.Room.Code, new(active.ParticipantId, true));
+registry.SetReady(live.Room.Code, new(replacement.ParticipantId, true));
+registry.Start(live.Room.Code, new(active.ParticipantId));
+clock.Now = clock.Now.AddMinutes(2);
+registry.ActiveCodes();
+Check(registry.Get(live.Room.Code).Participants.Count == 2, "Started match lost participants");
+Console.WriteLine("Presence passed: reconnect grace, ready reset, slot release, host transfer, running match.");
+
 var address = args.Length > 0 ? args[0] : "http://127.0.0.1:5055";
 bool failStorage = args.Contains("--fail-storage");
 using var first = new ArenaClient(address);
@@ -85,6 +108,17 @@ if (!failStorage)
 else
     Check(!history.Any(r => r.Id == ids[0]), "Ожидалась ошибка записи.");
 
+var rematch = await second.RematchAsync(code, guest.ParticipantId);
+var sameRequest = await second.RematchAsync(code, guest.ParticipantId);
+Check(sameRequest.ParticipantId == rematch.ParticipantId, "Duplicate rematch request took two slots");
+var next = await first.RematchAsync(code, host.ParticipantId);
+Check(next.Room.Code == rematch.Room.Code && code != next.Room.Code &&
+    next.Room.Participants.Count == 2 && next.Room.Participants.All(p => !p.Ready), "Wrong rematch lobby");
+Check(await Observe(first, code) == ids[0], "Rematch lost previous result");
+await first.LeaveAsync(next.Room.Code, next.ParticipantId);
+await second.LeaveAsync(next.Room.Code, rematch.ParticipantId);
+Console.WriteLine("Rematch passed: shared new lobby, independent readiness, retry, retained result.");
+
 // Вторая комната проверяет работу игрового цикла после завершения первой.
 var original = await first.CreateAsync("Первый", "влево");
 code = original.Room.Code;
@@ -96,7 +130,49 @@ await first.ReadyAsync(code, returned.ParticipantId, true);
 await second.ReadyAsync(code, guest.ParticipantId, true);
 await second.StartAsync(code, guest.ParticipantId);
 await Observe(second, code);
-Console.WriteLine($"Network tests passed: two clients, readiness, roles, leave, rejoin, two games, storage failure = {failStorage}.");
+// Break an idle stream and reconnect with the same seat. Exercise the
+// WebSocket heartbeat on a quiet room longer than the 8 second ready timeout.
+using var tracked = new ArenaClient(address, trackPresence: true);
+var owner = await tracked.CreateAsync("Ведущий", "влево");
+code = owner.Room.Code;
+await tracked.ReadyAsync(code, owner.ParticipantId, true);
+using (var interrupt = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+{
+    bool seenLobby = false;
+    try
+    {
+        await tracked.WatchAsync(code, update =>
+        {
+            seenLobby = update.Room.Participants.Single().Ready;
+            interrupt.Cancel();
+        }, interrupt.Token, owner.ParticipantId);
+    }
+    catch (OperationCanceledException) when (seenLobby) { }
+    Check(seenLobby, "No lobby before interruption");
+}
+
+using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
+{
+    var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var watch = tracked.WatchAsync(code, update =>
+    {
+        if (update.Room.Participants[0].Ready) connected.TrySetResult();
+    }, wait.Token, owner.ParticipantId);
+    await connected.Task.WaitAsync(wait.Token);
+    await Task.Delay(TimeSpan.FromSeconds(10), wait.Token);
+    var seats = await Task.WhenAll(Enumerable.Range(1, 3).Select(i =>
+        second.JoinAsync(code, $"Гость {i}", "вперед(30)")));
+    var full = seats.MaxBy(p => p.Room.Revision)!.Room;
+    Check(full.Participants.Count == 4 && full.Participants[0].Ready, "Lost idle player on reconnect");
+    await ExpectRejection(() => second.JoinAsync(code, "Пятый", "влево"), "заполнена");
+    foreach (var seat in seats) await second.ReadyAsync(code, seat.ParticipantId, true);
+    await tracked.StartAsync(code, owner.ParticipantId);
+    var four = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Observe(first, code)));
+    await watch;
+    Check(four.Distinct().Count() == 1, "Four observers received different results");
+}
+Console.WriteLine("Reconnection passed: interrupted stream, idle heartbeat, four players, fifth rejected, shared result.");
+Console.WriteLine($"Network tests passed: two clients, readiness, roles, leave, rejoin, three games, storage failure = {failStorage}.");
 
 sealed class TestClock : TimeProvider
 {

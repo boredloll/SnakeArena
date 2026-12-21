@@ -9,8 +9,8 @@ if not exist "%client%" goto missing
 if not exist "%server%" goto missing
 echo Snake Arena - two local clients and server at http://127.0.0.1:5055
 echo Leave this window open while playing. Press Ctrl+C to stop the server.
-start "" "%client%"
-start "" "%client%"
+start "" "%client%" --online 1
+start "" "%client%" --online 2
 "%server%" --urls http://127.0.0.1:5055 --ResultsPath "%LOCALAPPDATA%\SnakeArena\ServerResults"
 if errorlevel 1 pause
 exit /b

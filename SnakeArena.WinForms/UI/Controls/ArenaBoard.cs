@@ -77,8 +77,8 @@ internal sealed partial class ArenaBoard : Control
             Tile(p, Theme.Border, .92f);
             Tile(p, Theme.SurfaceAlt, .77f, 0, .06f);
         }
-        foreach (var food in _snapshot.Food) Tile(food, Theme.Danger, .72f, circle: true);
-        foreach (var bonus in _snapshot.Bonuses) Tile(bonus, Theme.Gold, .68f);
+        foreach (var p in _snapshot.Food) BoardPieces.Draw(g, false, left + p.X * cell, top + p.Y * cell, cell);
+        foreach (var p in _snapshot.Bonuses) BoardPieces.Draw(g, true, left + p.X * cell, top + p.Y * cell, cell);
         foreach (var snake in _snapshot.Snakes.Where(s => s.IsActive))
         {
             var color = ColorTranslator.FromHtml(snake.ColorHex);
@@ -92,13 +92,19 @@ internal sealed partial class ArenaBoard : Control
                 Tile(p, Color.FromArgb(72, Color.White), .25f, -.17f, -.17f);
             }
             var head = snake.Body[0];
-            Tile(head, color, .94f);
+            int x = left + head.X * cell, y = top + head.Y * cell;
+            int corner = Math.Max(1, cell / 6);
+            brush.Color = color;
+            g.FillRectangle(brush, x + corner, y, cell - 2 * corner, cell);
+            g.FillRectangle(brush, x, y + corner, cell, cell - 2 * corner);
+            brush.Color = Theme.Mix(color, Theme.Ink, .28f);
+            g.FillRectangle(brush, x + corner, y + cell - Math.Max(1, cell / 10), cell - 2 * corner, Math.Max(1, cell / 10));
             var (dx, dy) = snake.Direction switch
             {
                 Direction.Left => (-1, 0), Direction.Right => (1, 0),
                 Direction.Up => (0, -1), _ => (0, 1)
             };
-            foreach (float side in new[] { -.22f, .22f })
+            for (float side = -.22f; side <= .22f; side += .44f)
             {
                 float ex = dx * .14f + dy * side, ey = dy * .14f - dx * side;
                 if (cell >= 12) Tile(head, Color.White, .32f, ex, ey);

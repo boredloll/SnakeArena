@@ -71,6 +71,13 @@ var parsed = parser.Parse("вперед(2)\nвправо\nповторить(2)\
 Check(parsed.Program is not null && parsed.Diagnostics.Count == 0, "Valid script must parse.");
 Check(parser.Parse("вперед(x)").Diagnostics.Count == 1, "Invalid script must report a diagnostic.");
 var library = new ScriptStorage(Path.Combine(AppContext.BaseDirectory, "script-library-test"));
+foreach (string name in new[] { "con", "com1.test", "lpt2", "NUL", "..", "a/b", new string('a', 250) })
+{
+    try { library.LoadNamed(name); throw new Exception($"Invalid name accepted: {name}"); }
+    catch (ArgumentException) { }
+}
+Check(parser.Parse("повторить(2)\nповторить(3)\nнеизвестно").Diagnostics[0].Line == 1,
+    "Show the earliest script error first.");
 library.Save("Маршрут", "вперед(2)\nвправо");
 Check(library.ListNames().Contains("Маршрут"), "Saved algorithm missing from library.");
 var savedProgram = parser.Parse(library.LoadNamed("Маршрут")).Program

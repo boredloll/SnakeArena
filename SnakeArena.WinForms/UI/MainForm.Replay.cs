@@ -75,7 +75,7 @@ public sealed partial class MainForm
             _playersPanel.Height = 118;
             code = new ScriptEditor
             {
-                Text = source, ReadOnly = true, Font = new Font("Cascadia Mono", 10),
+                Text = source, ReadOnly = true, Font = Theme.Code(10),
                 BackColor = Theme.Ink, ForeColor = Theme.Text
             };
             caption = Label("", 10, FontStyle.Bold, Theme.Accent, 0, 0, 220);

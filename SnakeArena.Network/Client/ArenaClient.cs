@@ -13,19 +13,28 @@ public sealed class ArenaClient : IDisposable
     private readonly Uri _baseUri;
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
-    public ArenaClient(string address)
+    private readonly bool _trackPresence;
+
+    public ArenaClient(string address, bool trackPresence = false)
     {
-        _baseUri = new Uri(address.TrimEnd('/') + "/", UriKind.Absolute);
-        if (_baseUri.Scheme is not ("http" or "https")) throw new ArgumentException("Адрес должен начинаться с http:// или https://.");
-        _http = new HttpClient { BaseAddress = _baseUri, Timeout = TimeSpan.FromSeconds(10) };
+        _trackPresence = trackPresence;
+        if (!Uri.TryCreate(address.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0
+            || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0)
+            throw new ArgumentException("Введите адрес сервера, например http://127.0.0.1:5055.");
+        _baseUri = uri;
+        _http = new HttpClient { BaseAddress = _baseUri, Timeout = TimeSpan.FromSeconds(7) };
     }
 
     public Task<RoomJoinedDto> CreateAsync(string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
-        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, algorithm, script), ct);
+        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, algorithm, script, _trackPresence), ct);
 
     public Task<RoomJoinedDto> JoinAsync(string code, string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
         PostAsync<RoomJoinedDto>($"rooms/{Uri.EscapeDataString(code)}/join",
-            new JoinRoomRequest(code, name, algorithm, script), ct);
+            new JoinRoomRequest(code, name, algorithm, script, _trackPresence), ct);
+
+    public Task<RoomJoinedDto> RematchAsync(string code, string id, CancellationToken ct = default) =>
+        PostAsync<RoomJoinedDto>($"rooms/{Uri.EscapeDataString(code)}/rematch", new RematchRequest(id), ct);
 
     public Task<RoomStateDto> LeaveAsync(string code, string id, CancellationToken ct = default) =>
         PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/leave", new LeaveRoomRequest(id), ct);
@@ -39,15 +48,22 @@ public sealed class ArenaClient : IDisposable
     public async Task<IReadOnlyList<MatchResult>> ListResultsAsync(CancellationToken ct = default) =>
         await _http.GetFromJsonAsync<MatchResult[]>("results", Options, ct) ?? [];
 
-    public async Task WatchAsync(string code, Action<RoomUpdate> onUpdate, CancellationToken ct)
+    public async Task WatchAsync(string code, Action<RoomUpdate> onUpdate, CancellationToken ct, string? participantId = null)
     {
         using var socket = new ClientWebSocket();
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(5);
+        socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(5);
+        if (participantId != null) socket.Options.SetRequestHeader("X-Arena-Player", participantId);
         var uri = new UriBuilder(_baseUri)
         {
             Scheme = _baseUri.Scheme == "https" ? "wss" : "ws",
             Path = new Uri(_baseUri, $"rooms/{Uri.EscapeDataString(code)}/stream").AbsolutePath
         }.Uri;
-        await socket.ConnectAsync(uri, ct);
+        using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            handshake.CancelAfter(TimeSpan.FromSeconds(6));
+            await socket.ConnectAsync(uri, handshake.Token);
+        }
         var buffer = new byte[8192];
         while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
         {
@@ -60,8 +76,18 @@ public sealed class ArenaClient : IDisposable
                 message.Write(buffer, 0, part.Count);
                 if (message.Length > 1_000_000) throw new InvalidDataException("Сетевое сообщение слишком велико.");
             } while (!part.EndOfMessage);
-            var update = JsonSerializer.Deserialize<RoomUpdate>(Encoding.UTF8.GetString(message.ToArray()), Options);
-            if (update is not null) onUpdate(update);
+            var update = JsonSerializer.Deserialize<RoomUpdate>(message.GetBuffer().AsSpan(0, (int)message.Length), Options);
+            if (update is not null)
+            {
+                onUpdate(update);
+                if (update.Result != null)
+                {
+                    using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, finish.Token); }
+                    catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
+                    return;
+                }
+            }
         }
     }
 
@@ -70,8 +96,10 @@ public sealed class ArenaClient : IDisposable
         using var response = await _http.PostAsJsonAsync(path, request, Options, ct);
         if (!response.IsSuccessStatusCode)
         {
-            var error = await response.Content.ReadFromJsonAsync<ErrorResponse>(Options, ct);
-            throw new InvalidOperationException(error?.Error ?? $"Ошибка сервера: {(int)response.StatusCode}.");
+            ErrorResponse? error = null;
+            try { error = await response.Content.ReadFromJsonAsync<ErrorResponse>(Options, ct); }
+            catch (JsonException) { }
+            throw new InvalidOperationException(error?.Error ?? $"Нет ответа от арены (HTTP {(int)response.StatusCode}). Проверьте адрес.");
         }
         return await response.Content.ReadFromJsonAsync<T>(Options, ct)
             ?? throw new InvalidDataException("Сервер вернул пустой ответ.");

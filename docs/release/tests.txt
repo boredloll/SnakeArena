@@ -1,0 +1,134 @@
+Определение проектов для восстановления...
+  Все проекты обновлены для восстановления.
+  SnakeArena.Core -> SnakeArena.Core\bin\Release\net9.0\SnakeArena.Core.dll
+  SnakeArena.Network -> SnakeArena.Network\bin\Release\net9.0\SnakeArena.Network.dll
+  SnakeArena.SmokeTests -> SnakeArena.SmokeTests\bin\Release\net9.0\SnakeArena.SmokeTests.dll
+  SnakeArena.NetworkTests -> SnakeArena.NetworkTests\bin\Release\net9.0\SnakeArena.NetworkTests.dll
+  SnakeArena.WinForms -> SnakeArena.WinForms\bin\Release\net9.0-windows\SnakeArena.WinForms.dll
+  SnakeArena.Server -> SnakeArena.Server\bin\Release\net9.0\SnakeArena.Server.dll
+  SnakeArena.WinFormsTests -> SnakeArena.WinFormsTests\bin\Release\net9.0-windows\SnakeArena.WinFormsTests.dll
+
+Сборка успешно завершена.
+    Предупреждений: 0
+    Ошибок: 0
+
+Прошло времени 00:00:01.29
+History passed: damaged files isolated, concurrent writes idempotent.
+Script branches, distance, loops, explicit movement and sensors passed.
+Built-in scripts passed: all examples, 10 seeds each, original controller parity.
+Collision tests passed: shared cell, swap, food, bonus, 3/4 heads, body, self.
+60 local matches: 39 with points, 10 early finishes, 28 draws.
+Smoke tests passed: simulation, algorithm isolation, JSON settings, saved scripts.
+Presence passed: reconnect grace, ready reset, slot release, host transfer, running match.
+Room 329991: tick 28, result a1612f26-bba8-4984-a3fe-445d2ede875a.
+Room 329991: tick 28, result a1612f26-bba8-4984-a3fe-445d2ede875a.
+Room 329991: tick 28, result a1612f26-bba8-4984-a3fe-445d2ede875a.
+Rematch passed: shared new lobby, independent readiness, retry, retained result.
+Room 252340: tick 3, result 2f4e88d0-c963-4917-a67c-51b958210be1.
+Room 232859: tick 28, result 1a12f866-7b70-49bf-b387-1cce8493fca6.
+Room 232859: tick 28, result 1a12f866-7b70-49bf-b387-1cce8493fca6.
+Room 232859: tick 28, result 1a12f866-7b70-49bf-b387-1cce8493fca6.
+Room 232859: tick 28, result 1a12f866-7b70-49bf-b387-1cce8493fca6.
+Reconnection passed: interrupted stream, idle heartbeat, four players, fifth rejected, shared result.
+Network tests passed: two clients, readiness, roles, leave, rejoin, three games, storage failure = False.
+PASS Home opens online setup with a built-in strategy
+PASS Settings saved without dialog
+PASS Changing settings clears confirmation
+PASS Separate start and pause actions while running
+PASS F5 pauses before the first tick
+PASS Restart resets and runs
+PASS Stop resets without running
+PASS Step changes playback button to Resume
+PASS Pause button preserves the current step
+PASS Single tournament step
+PASS Match stays under Tournament
+PASS Playback speed changed without advancing
+PASS All player cards fit at minimum size
+PASS Resume from home
+PASS Independent training speed
+PASS Training opens editor after tournament
+PASS Movement keyword highlighted
+PASS Highlight preserves caret
+PASS Undo ignores color changes
+PASS Redo restores edited code
+PASS Reload restores colors in common prefix
+PASS Execution marker follows the loop
+PASS Independent training step
+PASS Editing pauses previous program
+PASS First invalid line selected
+PASS Diagnostic marker points to the invalid line
+PASS Invalid code cannot appear ready
+PASS Finish actions available immediately
+PASS Solo wall collision
+PASS Paused tournament restored
+PASS Tournament speed restored
+PASS Training result saved
+PASS Replay starts at the initial position
+PASS Replay can step forward
+PASS Replay can step back and pause
+PASS Replay reaches the same final state
+PASS Replay shows the executed line of the saved program
+PASS Keyboard seek updates the line marker
+PASS End jumps to the final command
+Waiting: Replay timer reaches the end
+PASS Replay stops at the last frame
+PASS Replay does not duplicate history
+PASS Replay preserves paused match
+PASS Room actions hidden before joining
+PASS Missing room code diagnosed locally
+PASS Second launcher opens with a distinct name and strategy
+PASS Malformed server address rejected locally
+PASS Online draft survives switching algorithms
+PASS Invalid online script selected before connecting
+Waiting: Create room
+PASS Host cannot launch alone
+PASS Strategy locked in the lobby
+PASS Pasted extra digit is not silently discarded
+Waiting: Duplicate name error
+Waiting: Join lobby
+Waiting: Guest visible
+Waiting: Both ready
+PASS Guest start hidden
+Waiting: Ready revoked
+PASS Revoked readiness disables start
+Waiting: Ready again
+Waiting: Live scoreboard
+PASS Both players appear during live match
+Waiting: Live advance
+Waiting: Remote finish
+Waiting: Local finish
+PASS Room identity restored on navigation
+PASS Finish card can be hidden
+PASS Network result via finish button
+PASS Two local forms saved one shared result
+Waiting: Rematch lobby
+Waiting: Join second lobby
+PASS Rematch shares one new room
+Waiting: Guest closes form
+PASS Closing a lobby window frees the slot
+Waiting: Leave empty lobby
+PASS Saved script assigned
+PASS Quick start uses saved settings, not the setup draft
+PASS Draft preserved across quick start
+PASS Tournament uses the applied draft
+PASS Configured local match reaches finish
+PASS Replay includes all tournament players
+PASS Only network results visible
+PASS No local replay for an online match
+PASS Only training results visible
+PASS Only tournament results visible
+PASS Replay opens from filtered history
+PASS Home offers last result
+PASS Maximized library fully repaints buttons
+PASS Sidebar restores its background after hover
+PASS Primary button restores its border after hover
+PASS Tab restores its background after hover
+PASS Two-player game at tick 35
+PASS History first page bounded
+PASS Last history page
+PASS Return to filtered history page
+PASS History filter returns to first page
+Waiting: History sync
+PASS History sync succeeds
+PASS Buttons fully repaint reused buffers. Failed captions: 0
+PASS Button captions fit without decorative glyphs or redundant status

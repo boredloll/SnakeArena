@@ -15,7 +15,7 @@ public sealed class ScriptStorage(string directory)
     {
         var path = PathFor(name);
         Directory.CreateDirectory(directory);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
         try
         {
             File.WriteAllText(temporary, source, Encoding.UTF8);
@@ -31,6 +31,11 @@ public sealed class ScriptStorage(string directory)
     private string PathFor(string name)
     {
         var safe = name.Trim();
+        if (safe.Length > 249) throw new ArgumentException("Сократите название алгоритма до 249 символов.");
+        string stem = safe.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (stem is "CON" or "NUL" or "PRN" or "AUX" or "CONIN$" or "CONOUT$" ||
+            (stem.Length == 4 && stem[..3] is "COM" or "LPT" && "123456789¹²³".Contains(stem[3])))
+            throw new ArgumentException("Это имя зарезервировано Windows. Введите другое название.");
         if (safe.Length == 0 || safe.EndsWith('.') || safe.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             safe.Contains('/') || safe.Contains('\\'))
             throw new ArgumentException("Введите имя без точек на конце и недопустимых символов.");

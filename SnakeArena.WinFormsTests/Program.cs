@@ -1,3 +1,4 @@
+using SnakeArena.Core.Storage;
 using SnakeArena.WinForms.UI;
 using SnakeArena.WinForms.UI.Controls;
 
@@ -111,6 +112,10 @@ internal static class Program
             foreach (var b in Views().OfType<StyledButton>())
             {
                 if (!paint.CoversBuffer(b)) stalePixels.Add(b.Text);
+                foreach (Control sibling in b.Parent!.Controls)
+                    if (sibling != b && sibling.Visible && sibling is StyledButton or Label or TextBox &&
+                        b.Bounds.IntersectsWith(sibling.Bounds))
+                        layoutIssues.Add($"{name}: '{b.Text}' overlaps '{sibling.Text}'");
                 var size = TextRenderer.MeasureText(b.Text, b.Font, Size.Empty,
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 int inset = b.TextAlign == ContentAlignment.MiddleLeft ? 34 : 8;
@@ -142,6 +147,10 @@ internal static class Program
         Capture("home");
         form.Size = form.MinimumSize;
         Capture("home-small");
+        Click("Играть по сети");
+        Check(Has("Создать комнату") && Views().OfType<ScriptEditor>().Single().Text.Contains("если"),
+            "Home opens online setup with a built-in strategy");
+        Click("Главная");
         form.Size = new Size(1100, 850);
         Capture("home-narrow");
         form.Size = new Size(1720, 960);
@@ -274,17 +283,40 @@ internal static class Program
             };
             guest.Show();
             StyledButton GuestButton(string caption) => Children(guest).OfType<StyledButton>().Single(b => b.Text == caption);
-            GuestButton("Сетевая игра").PerformClick();
-            var hostFields = Views().OfType<TextBox>().ToArray();
-            var guestFields = Children(guest).OfType<TextBox>().ToArray();
-            hostFields[0].Text = guestFields[0].Text = args[1];
-            hostFields[1].Text = "Алексей";
-            guestFields[1].Text = "Мария";
-            Views().OfType<ScriptEditor>().Single().Text = "влево\nвперед(12)";
-            Click("Создать");
+            guest.OpenOnline(2);
+            Check(Children(guest).OfType<TextBox>().Any(c => c.Text == "Игрок 2") &&
+                Children(guest).OfType<ComboBox>().Single().Text.Contains("Юг"), "Second launcher opens with a distinct name and strategy");
+            TextBox Field(Form window, string name) => Children(window).OfType<TextBox>().Single(c => c.Name == name);
+            string RoomCode(Form window) => Children(window).OfType<Label>().Single(c => c.Name == "RoomCode").Text;
+            Field(form, "ServerAddress").Text = "bad address";
+            Click("Создать комнату");
+            Check(Has("Введите адрес"), "Malformed server address rejected locally");
+            Field(form, "ServerAddress").Text = Field(guest, "ServerAddress").Text = args[1];
+            Field(form, "PlayerName").Text = "Алексей";
+            Field(guest, "PlayerName").Text = "Мария";
+            var onlineScript = Views().OfType<ScriptEditor>().Single();
+            onlineScript.Text = "влево\nвперед(12)";
+            var choice = Views().OfType<ArenaCombo>().Single();
+            choice.SelectedIndex = 1;
+            choice.SelectedIndex = 0;
+            Check(onlineScript.Text == "влево\nвперед(12)", "Online draft survives switching algorithms");
+            onlineScript.Text = "вперед(2)\nошибка";
+            Click("Создать комнату");
+            Check(Has("Строка 2") && onlineScript.SelectedText == "ошибка", "Invalid online script selected before connecting");
+            onlineScript.Text = "вперед(12)\nвлево\nвперед(12)";
+            Click("Создать комнату");
             WaitFor(() => Has("Готов") && Button("Готов").Enabled, "Create room");
-            Check(hostFields[2].Text.Length == 6 && !Button("Начать матч").Enabled, "Host cannot launch alone");
-            guestFields[2].Text = hostFields[2].Text;
+            string code = RoomCode(form);
+            Check(code.Length == 6 && !Button("Начать матч").Enabled, "Host cannot launch alone");
+            Check(Views().OfType<ScriptEditor>().Single().ReadOnly, "Strategy locked in the lobby");
+            Field(guest, "RoomCode").Text = code + "9";
+            GuestButton("Войти").PerformClick();
+            Check(Children(guest).Any(c => c.Text.Contains("шестизначный")), "Pasted extra digit is not silently discarded");
+            Field(guest, "RoomCode").Text = code;
+            Field(guest, "PlayerName").Text = "алексей";
+            GuestButton("Войти").PerformClick();
+            WaitFor(() => Children(guest).Any(c => c.Text.Contains("уже занято")), "Duplicate name error");
+            Field(guest, "PlayerName").Text = "Мария";
             GuestButton("Войти").PerformClick();
             WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled), "Join lobby");
             WaitFor(() => Views().OfType<Label>().Any(l => l.Text.Contains("Мария")), "Guest visible");
@@ -299,12 +331,16 @@ internal static class Program
             Click("Готов");
             WaitFor(() => Button("Начать матч").Enabled, "Ready again");
             Click("Начать матч");
+            WaitFor(() => Views().OfType<ScoreCard>().Count() == 2, "Live scoreboard");
+            Check(Has("Алексей") && Has("Мария") && !Has("Снять готовность"), "Both players appear during live match");
+            WaitFor(() => Views().Any(c => c.Text.Contains("ход ") && int.TryParse(c.Text.Split(' ').Last(), out int tick) && tick >= 3), "Live advance");
+            Capture("live");
             Click("Главная");
-            WaitFor(() => Children(guest).Any(c => c.Text.Contains("матч завершён")), "Remote finish");
+            WaitFor(() => Children(guest).Any(c => c.Text == "Ещё раунд"), "Remote finish");
             form.Size = new Size(1320, 820);
             Click("Сетевая игра");
-            WaitFor(() => Has("матч завершён") && Views().OfType<StyledButton>().Any(b => b.Text == "Результаты"), "Local finish");
-            Check(Has("Алексей") && Views().OfType<ScriptEditor>().Single().ReadOnly, "Room identity restored on navigation");
+            WaitFor(() => Has("Ещё раунд") && Views().OfType<StyledButton>().Any(b => b.Text == "Результаты"), "Local finish");
+            Check(Views().OfType<ScoreCard>().Count() == 2, "Room identity restored on navigation");
             Capture("finish");
             Click("К полю");
             Check(Has("Итог матча"), "Finish card can be hidden");
@@ -314,18 +350,16 @@ internal static class Program
             Click("История");
             Check(Views().Count(c => c.Text == "Открыть") == 2, "Two local forms saved one shared result");
             Click("Сетевая игра");
-            Click("Отключиться");
-            GuestButton("Отключиться").PerformClick();
-            Click("Создать");
-            WaitFor(() => Has("Готов") && Button("Готов").Enabled, "New lobby");
-            guestFields[2].Text = Views().OfType<TextBox>().Last().Text;
-            GuestButton("Войти").PerformClick();
+            Click("Ещё раунд");
+            WaitFor(() => Has("Готов") && Button("Готов").Enabled, "Rematch lobby");
+            GuestButton("Ещё раунд").PerformClick();
             WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled) && Has("Мария"), "Join second lobby");
+            Check(RoomCode(guest) == RoomCode(form) && RoomCode(form) != code && Has("готовы 0 из 2"), "Rematch shares one new room");
             guest.Close();
             WaitFor(() => guest.IsDisposed && Has("готовы 0 из 1"), "Guest closes form");
             Check(!Has("Мария"), "Closing a lobby window frees the slot");
             Click("Выйти из комнаты");
-            WaitFor(() => Views().Any(c => c.Text == "Создать"), "Leave empty lobby");
+            WaitFor(() => Views().Any(c => c.Text == "Создать комнату"), "Leave empty lobby");
         }
         Click("Алгоритмы");
         form.Size = new Size(1320, 820);
@@ -417,6 +451,28 @@ internal static class Program
         Click("Пауза");
         Click("Алгоритмы");
         Capture("library-after-game");
+        var history = new JsonMatchResultStore(Path.Combine(data.FullName, "Results"));
+        var sample = history.List().First(m => m.Mode == "Локальный матч");
+        for (int i = 0; i < 21; i++) history.Save(sample with { Id = Guid.NewGuid(), FinishedAt = sample.FinishedAt.AddDays(-i - 1) });
+        form.Size = form.MinimumSize;
+        Click("История матчей");
+        Check(Views().Count(c => c.Text == "Открыть") == 10 && !Button("Назад").Enabled, "History first page bounded");
+        Click("Турнир  22");
+        Click("Дальше");
+        Click("Дальше");
+        Check(Views().Count(c => c.Text == "Открыть") == 2 && !Button("Дальше").Enabled, "Last history page");
+        Capture("history-pages");
+        Views().OfType<StyledButton>().First(c => c.Text == "Открыть").PerformClick();
+        Click("Все матчи");
+        Check(Has("3 из 3") && Button("Турнир  22").Selected, "Return to filtered history page");
+        Click("Тренировка  1");
+        Check(!Has("Дальше") && Views().Count(c => c.Text == "Открыть") == 1, "History filter returns to first page");
+        if (args.Length > 1)
+        {
+            Click("Загрузить с сервера");
+            WaitFor(() => Has("На сервере"), "History sync");
+            Check(!Has("Повторить загрузку"), "History sync succeeds");
+        }
         Check(stalePixels.Count == 0, $"Buttons fully repaint reused buffers. Failed captions: {stalePixels.Count} " +
             string.Join(", ", stalePixels.Take(10)));
         Check(layoutIssues.Count == 0, "Button captions fit without decorative glyphs or redundant status " + string.Join(", ", layoutIssues));

@@ -68,8 +68,13 @@ public sealed partial class MainForm
         void AddStrategy(string key, string name, BuiltInScript? item = null)
         {
             var row = new CardPanel { Height = 76 };
-            bool modified = item != null && SourceFor(key) != item.Original;
-            string description = modified ? "Изменённая версия" : item?.Description ?? "Мой алгоритм";
+            string description = item?.Description ?? "Мой алгоритм";
+            try
+            {
+                if (item != null && SourceFor(key) != item.Original) description = "Изменённая версия";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { description = "Файл алгоритма недоступен"; }
             if (_drafts.ContainsKey(key)) description = "Есть черновик";
             var title = Label(name, 12, FontStyle.Bold, Theme.Text, 11, 20, 320);
             var status = Label(description, 9, FontStyle.Regular, Theme.Muted, 36, 20, 250);
@@ -134,7 +139,7 @@ public sealed partial class MainForm
         caption.Dock = DockStyle.Top;
         caption.Height = 34;
         caption.TextAlign = ContentAlignment.MiddleLeft;
-        var code = new ScriptEditor { Text = draft.Source, Font = new Font("Cascadia Mono", 11),
+        var code = new ScriptEditor { Text = draft.Source, Font = Theme.Code(11),
             BackColor = Theme.Ink, ForeColor = Theme.Text };
         var editor = InputFrame(code, 12);
         editor.Dock = DockStyle.Fill;

@@ -82,6 +82,7 @@ public sealed class ScriptParser
             diagnostics.Add(new(1, "Добавьте движение или поворот."));
         foreach (var start in blocks)
             diagnostics.Add(new(instructions[start].Line, "Блок не закрыт командой «конец»."));
-        return diagnostics.Count == 0 ? (new ScriptProgram(instructions), diagnostics) : (null, diagnostics);
+        return diagnostics.Count == 0 ? (new ScriptProgram(instructions), diagnostics)
+            : (null, diagnostics.OrderBy(d => d.Line).ToArray());
     }
 }

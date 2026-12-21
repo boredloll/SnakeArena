@@ -10,6 +10,14 @@ SnakeArena.Server/Data/
 /SnakeArena-update-*.zip
 /SnakeArena-visual-*.zip
 /SnakeArena-Windows-*.zip
+/Play/
+/docs/release/*.png
+!/docs/release/home.png
+!/docs/release/online.png
+!/docs/release/lobby.png
+!/docs/release/live.png
+!/docs/release/finish.png
+!/docs/release/history-pages.png
 /SnakeArena-clean-*.zip
 /SnakeArena-buttons-*.zip
 

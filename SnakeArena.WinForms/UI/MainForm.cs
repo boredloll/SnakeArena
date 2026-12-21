@@ -4,7 +4,6 @@ using SnakeArena.Core.Models;
 using SnakeArena.Core.Storage;
 using SnakeArena.Core.Scripting;
 using SnakeArena.Core.Statistics;
-using SnakeArena.Network.Client;
 using SnakeArena.WinForms.UI.Controls;
 
 namespace SnakeArena.WinForms.UI;
@@ -176,6 +175,11 @@ public sealed partial class MainForm : Form
     {
         if (_running) Pause();
         if (section == "Результаты") _selectedResult = result;
+        if (section == "История" && _section != "Результаты")
+        {
+            _historyFilter = "Все";
+            _historyPage = 0;
+        }
         _section = section;
         _timeline = null;
         string[] tabs = section == "Повтор" || TournamentTabs.Contains(section) ? TournamentTabs : [];
@@ -239,19 +243,21 @@ public sealed partial class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 202));
         var hero = new Arcade { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 20) };
-        var title = Label("Локальный матч", 25, FontStyle.Bold, Theme.Text, 0, 36, 355);
+        var title = Label("Битва алгоритмов", 24, FontStyle.Bold, Theme.Text, 0, 36, 355);
         title.Height = 54;
-        var settings = Label($"Поле {_settings.Width} × {_settings.Height}    ·    Участников {_settings.ParticipantCount}    ·    Лимит {_settings.MaxTicks}",
-            10, FontStyle.Regular, Theme.Muted, 0, 36, 380);
+        var settings = Label("Выберите стратегию для змейки. Сыграйте\nс друзьями или запустите локальный матч.",
+            11, FontStyle.Regular, Theme.Muted, 0, 36, 345);
+        settings.Height = 50;
         bool paused = _match is { IsFinished: false, Tick: > 0 };
-        var start = new StyledButton(paused ? "Продолжить" : "Быстрый старт", true) { Size = new Size(158, 44) };
+        var start = new StyledButton(paused ? "Продолжить" : _session != null ? "В комнату" : "Играть по сети", true)
+            { Size = new Size(158, 44) };
         start.Click += (_, _) =>
         {
-            if (!paused) StartNewMatch();
+            if (!paused) Navigate("Сетевая игра");
             else { Navigate("Симуляция"); Resume(); }
         };
-        var setup = new StyledButton(paused ? "Быстрый старт" : "Настроить") { Size = new Size(148, 44) };
-        setup.Click += (_, _) => { if (paused) StartNewMatch(); else Navigate("Новый турнир"); };
+        var setup = new StyledButton("Быстрый старт") { Size = new Size(154, 44) };
+        setup.Click += (_, _) => StartNewMatch();
         if (paused)
         {
             title.Text = "Текущий матч";
@@ -259,10 +265,10 @@ public sealed partial class MainForm : Form
         }
         hero.Resize += (_, _) =>
         {
-            int y = Math.Max(12, (hero.Height - 165) / 2);
+            int y = Math.Max(12, (hero.Height - 180) / 2);
             title.Top = y;
             settings.Top = y + 60;
-            start.Location = new Point(36, y + 117);
+            start.Location = new Point(36, y + 134);
             setup.Location = new Point(start.Right + 12, start.Top);
         };
         hero.Controls.AddRange([title, settings, start, setup]);
@@ -282,8 +288,8 @@ public sealed partial class MainForm : Form
             root.Controls.Add(card, index, 1);
         }
 
-        AddCard(0, "Алгоритмы", $"Встроенных стратегий {BuiltInScript.All.Count}    ·    Своих {_scriptStorage.ListNames().Count}",
-            "Библиотека", () => Navigate("Алгоритмы"));
+        AddCard(0, "Локальный матч", $"Поле {_settings.Width} × {_settings.Height}    ·    Участников {_settings.ParticipantCount}    ·    Лимит {_settings.MaxTicks}",
+            "Настроить", () => Navigate("Новый турнир"));
         var last = _currentResult;
         if (last == null)
         {
@@ -295,7 +301,8 @@ public sealed partial class MainForm : Form
             AddCard(1, "Последний матч", $"{last.Mode}    ·    {last.Winner}    ·    Ходов {last.Ticks}",
                 "К результату", () => Navigate("Результаты", last));
         else
-            AddCard(1, "Тренировка", "Пошаговая проверка стратегии", "Открыть редактор", () => Navigate("Тренировка"));
+            AddCard(1, "Алгоритмы", "Выберите готовую стратегию или создайте свою.",
+                "Библиотека", () => Navigate("Алгоритмы"));
         return root;
     }
 
@@ -377,7 +384,7 @@ public sealed partial class MainForm : Form
         {
             Text = _trainingDraft,
             BackColor = Theme.Ink, ForeColor = Theme.Text,
-            Font = new Font("Cascadia Mono", 11)
+            Font = Theme.Code(11)
         };
         var editor = InputFrame(_trainingEditor, 12);
         editor.Dock = DockStyle.Fill;
@@ -442,12 +449,6 @@ public sealed partial class MainForm : Form
     private void ShowFinish(MatchResult result)
     {
         _board?.Finish(result, () => Navigate("Результаты", result));
-    }
-
-    private async Task OnlineAction(Func<Task> action)
-    {
-        try { await action(); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Сетевая игра", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
     private void InitializeTrainingPreview()
@@ -803,85 +804,6 @@ public sealed partial class MainForm : Form
         return page;
     }
 
-    private Control BuildHistory()
-    {
-        var page = Page("История матчей");
-        var column = PageBody(page);
-        var sync = new StyledButton("Загрузить с сервера") { Width = 196, Height = 40, Dock = DockStyle.Right };
-        sync.Click += async (_, _) => await OnlineAction(async () =>
-        {
-            using var client = new ArenaClient(_onlineAddress);
-            foreach (var match in await client.ListResultsAsync()) _results.Save(match);
-            if (!sync.IsDisposed) Navigate("История");
-        });
-        var toolbar = new Panel { Height = 40 };
-        var filters = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        toolbar.Controls.AddRange([filters, sync]);
-        column.Controls.Add(toolbar);
-        try
-        {
-            _skippedResults = 0;
-            var matches = _results.List();
-            if (_skippedResults > 0)
-                column.Controls.Add(Label($"Пропущено файлов с ошибками чтения — {_skippedResults}. Они оставлены на диске.",
-                    10, FontStyle.Regular, Theme.Gold, 0, 0, 700));
-            if (matches.Count == 0)
-            {
-                var empty = new CardPanel { Height = 120 };
-                empty.Controls.Add(Label("Пока нет завершённых матчей.", 14, FontStyle.Bold, Theme.Muted, 20, 18, 700));
-                column.Controls.Add(empty);
-            }
-            var records = new List<(Control Row, string Mode)>();
-            foreach (var match in matches)
-            {
-                var row = new CardPanel { Height = 96 };
-                var color = match.RoomCode != null ? Theme.Sky : match.Players.Count == 1 ? Theme.Accent : Theme.Gold;
-                row.Controls.Add(Label($"{match.Mode}    •    {match.FinishedAt.ToLocalTime():dd.MM.yyyy HH:mm}",
-                    11, FontStyle.Bold, color, 16, 22, 650));
-                string summary = match.Players.Count == 1 ? $"{match.Players[0].Name}   •   {match.Players[0].EliminationReason}" :
-                    $"{match.Winner}   •   Участников {match.Players.Count}";
-                row.Controls.Add(Label($"{summary}   •   Тиков {match.Ticks}",
-                    10, FontStyle.Regular, Theme.Muted, 50, 22, 700));
-                var open = new StyledButton("Открыть") { Size = new Size(130, 42) };
-                row.Resize += (_, _) =>
-                {
-                    open.Location = new Point(row.ClientSize.Width - 150, 27);
-                    foreach (var label in row.Controls.OfType<Label>())
-                        label.Width = Math.Max(1, open.Left - label.Left - 12);
-                };
-                open.Click += (_, _) => Navigate("Результаты", match);
-                row.Controls.Add(open);
-                column.Controls.Add(row);
-                records.Add((row, match.RoomCode != null ? "По сети" : match.Players.Count == 1 ? "Тренировка" : "Турнир"));
-            }
-            foreach (var mode in new[] { "Все", "Турнир", "Тренировка", "По сети" })
-            {
-                int count = records.Count(r => mode == "Все" || r.Mode == mode);
-                var filter = new StyledButton($"{mode}  {count}") { Height = 40, Width = mode == "Тренировка" ? 144 : 106,
-                    Margin = new Padding(0, 0, 8, 0), Selected = mode == "Все", Enabled = count > 0 };
-                filter.Click += (_, _) =>
-                {
-                    foreach (StyledButton button in filters.Controls)
-                    {
-                        button.Selected = button == filter;
-                    }
-                    column.SuspendLayout();
-                    foreach (var record in records) record.Row.Visible = mode == "Все" || mode == record.Mode;
-                    column.ResumeLayout(true);
-                };
-                filters.Controls.Add(filter);
-            }
-        }
-        catch (Exception ex)
-        {
-            var error = new CardPanel { Height = 120 };
-            error.Controls.Add(Label("Не удалось прочитать историю: " + ex.Message,
-                10, FontStyle.Regular, Theme.Danger, 20, 18, 850));
-            column.Controls.Add(error);
-        }
-        return page;
-    }
-
     private void CreateMatch()
     {
         _selectedResult = null;
@@ -1029,7 +951,7 @@ public sealed partial class MainForm : Form
                 roster.ResumeLayout();
             }
             for (int i = 0; i < roster.Controls.Count; i++)
-                ((ScoreCard)roster.Controls[i]).UpdatePlayer(snapshot.Snakes[i]);
+                ((ScoreCard)roster.Controls[i]).UpdatePlayer(snapshot.Snakes[i], _section == "Сетевая игра");
         }
     }
 
@@ -1156,7 +1078,8 @@ public sealed partial class MainForm : Form
             if (e.Index >= 0)
                 TextRenderer.DrawText(e.Graphics, combo.Items[e.Index]?.ToString() ?? "",
                     combo.Font, new Rectangle(e.Bounds.X + 8, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 14), e.Bounds.Height), Theme.Text,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         };
     }
 }

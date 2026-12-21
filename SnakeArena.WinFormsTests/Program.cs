@@ -1,0 +1,425 @@
+using SnakeArena.WinForms.UI;
+using SnakeArena.WinForms.UI.Controls;
+
+namespace SnakeArena.WinFormsTests;
+
+internal static class Program
+{
+    // DrawToBitmap starts with a clean target. Actual button buffers may still
+    // contain the previous control, including its text and border.
+    private sealed class PaintProbe : Control
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+        private byte[] PaintOver(StyledButton button, Color previous)
+        {
+            using var bitmap = new Bitmap(button.Width, button.Height);
+            using (var graphics = Graphics.FromImage(bitmap))
+            using (var args = new PaintEventArgs(graphics, button.ClientRectangle))
+            {
+                graphics.Clear(previous);
+                if (previous == Color.Magenta)
+                    TextRenderer.DrawText(graphics, "В игре  2 / 2", button.Font, Point.Empty, Color.White);
+                InvokePaint(button, args);
+            }
+            using var output = new MemoryStream();
+            bitmap.Save(output, System.Drawing.Imaging.ImageFormat.Bmp);
+            return output.ToArray();
+        }
+
+        internal bool CoversBuffer(StyledButton button) =>
+            PaintOver(button, Color.Black).AsSpan().SequenceEqual(PaintOver(button, Color.Magenta));
+
+        internal bool HoverAndLeave(StyledButton button)
+        {
+            const int MouseMove = 0x0200, MouseLeave = 0x02A3;
+            SendMessage(button.Handle, MouseLeave, 0, 0);
+            var before = PaintOver(button, Color.Black);
+            SendMessage(button.Handle, MouseMove, 0, (6 << 16) | 6);
+            button.Refresh();
+            var hover = PaintOver(button, Color.Black);
+            bool clean = CoversBuffer(button);
+            SendMessage(button.Handle, MouseLeave, 0, 0);
+            button.Refresh();
+            return clean && !before.AsSpan().SequenceEqual(hover) &&
+                before.AsSpan().SequenceEqual(PaintOver(button, Color.Magenta));
+        }
+    }
+
+    private static IEnumerable<Control> Children(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (!child.Visible) continue;
+            yield return child;
+            foreach (var nested in Children(child)) yield return nested;
+        }
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.SystemAware);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        using var guard = new System.Threading.Timer(_ =>
+        {
+            Console.Error.WriteLine("WinForms test timed out.");
+            Environment.Exit(2);
+        }, null, 45000, Timeout.Infinite);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        var data = Directory.CreateTempSubdirectory("ArenaUI-");
+        using var form = new MainForm(data.FullName)
+        {
+            ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+            Location = new Point(-10000, -10000)
+        };
+        Control.CheckForIllegalCrossThreadCalls = true;
+        int exitCode = 1;
+        form.Shown += (_, _) => form.BeginInvoke(() =>
+        {
+            try { exitCode = Run(args, form, data); }
+            finally { form.Close(); }
+        });
+        Application.Run(form);
+        return exitCode;
+    }
+
+    private static int Run(string[] args, MainForm form, DirectoryInfo data)
+    {
+        var failed = 0;
+        void Check(bool ok, string description)
+        {
+            Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {description}");
+            if (!ok) failed++;
+        }
+        IEnumerable<Control> Views() => Children(form);
+        StyledButton Button(string text) => Views().OfType<StyledButton>().Single(b => b.Text == text);
+        void Click(string text) => Button(text).PerformClick();
+        void Key(Keys key)
+        {
+            var message = Message.Create(form.Handle, 0x100, (IntPtr)key, IntPtr.Zero);
+            if (!form.PreProcessMessage(ref message)) throw new Exception($"Key not handled: {key}");
+        }
+        bool Has(string text) => Views().Any(c => c.Text.Contains(text));
+        var layoutIssues = new HashSet<string>();
+        using var paint = new PaintProbe();
+        var stalePixels = new HashSet<string>();
+        void Capture(string name)
+        {
+            foreach (var b in Views().OfType<StyledButton>())
+            {
+                if (!paint.CoversBuffer(b)) stalePixels.Add(b.Text);
+                var size = TextRenderer.MeasureText(b.Text, b.Font, Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                int inset = b.TextAlign == ContentAlignment.MiddleLeft ? 34 : 8;
+                if (size.Width + inset > b.Width || size.Height + 4 > b.Height)
+                    layoutIssues.Add($"{name}: '{b.Text}' needs {size.Width + inset}x{size.Height + 4}, has {b.Width}x{b.Height}");
+                if (b.Text.IndexOfAny(['▶', '←', '→', '✓', '▴', '▾', '●']) >= 0 || b.Text.Any(char.IsSurrogate))
+                    layoutIssues.Add($"{name}: unexpected glyph in '{b.Text}'");
+            }
+            if (Has("ГОТОВО К ЗАПУСКУ") || Has("АРЕНА    /") || Has("РЕДАКТИРОВАНИЕ"))
+                layoutIssues.Add($"{name}: redundant status");
+            if (args.Length == 0 || args[0] == "-") return;
+            Directory.CreateDirectory(args[0]);
+            using var image = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(image, new Rectangle(Point.Empty, form.Size));
+            image.Save(Path.Combine(args[0], name + ".png"));
+        }
+
+        static void WaitFor(Func<bool> ready, string condition)
+        {
+            Console.WriteLine("Waiting: " + condition);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (!ready())
+            {
+                if (elapsed.Elapsed.TotalSeconds > 10) throw new TimeoutException(condition);
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        }
+        Capture("home");
+        form.Size = form.MinimumSize;
+        Capture("home-small");
+        form.Size = new Size(1100, 850);
+        Capture("home-narrow");
+        form.Size = new Size(1720, 960);
+        Capture("home-wide");
+        form.Size = new Size(1320, 820);
+        Click("Турнир");
+        Capture("setup");
+        Click("Сохранить");
+        Check(Has("Сохранено"), "Settings saved without dialog");
+        var width = Views().OfType<NumericUpDown>().Single(input => input.Maximum == 80);
+        width.Value++;
+        Check(Has("Сохранить") && !Has("Сохранено"), "Changing settings clears confirmation");
+        width.Value--;
+        Click("Запустить матч");
+        Check(Button("Пауза").Enabled && !Button("Старт").Enabled, "Separate start and pause actions while running");
+        Key(Keys.F5);
+        Check(Button("Старт").Enabled && !Button("Пауза").Enabled, "F5 pauses before the first tick");
+        Click("Шаг");
+        Click("Заново");
+        Check(Has("ТИК 0000") && Button("Пауза").Enabled, "Restart resets and runs");
+        Click("Стоп");
+        Check(Has("ТИК 0000") && Button("Старт").Enabled && !Button("Пауза").Enabled, "Stop resets without running");
+        Key(Keys.F10);
+        Check(Button("Продолжить").Primary, "Step changes playback button to Resume");
+        Click("Продолжить");
+        Click("Пауза");
+        Check(Has("ТИК 0001"), "Pause button preserves the current step");
+        Check(Has("ТИК 0001"), "Single tournament step");
+        Check(Button("Турнир").Selected, "Match stays under Tournament");
+        Capture("match");
+        Click("Скорость  ×1");
+        Check(Has("Скорость  ×2"), "Playback speed changed without advancing");
+        form.Size = form.MinimumSize;
+        Capture("match-small");
+        Check(Views().OfType<ScoreCard>().All(c => c.Width > 200 && c.Height >= 72), "All player cards fit at minimum size");
+        form.Size = new Size(1320, 820);
+        Click("Главная");
+        Capture("paused");
+        Click("Продолжить");
+        Click("Пауза");
+        Check(Has("ТИК 0001"), "Resume from home");
+        Click("Тренировка");
+        Check(Has("Скорость  ×1"), "Independent training speed");
+        Check(Views().OfType<ScriptEditor>().Any(), "Training opens editor after tournament");
+        var editor = Views().OfType<ScriptEditor>().Single();
+        Capture("practice");
+        var source = editor.Text;
+        editor.Select(source.IndexOf("вперед", StringComparison.Ordinal), 1);
+        Check(editor.SelectionColor.ToArgb() == Theme.Accent.ToArgb(), "Movement keyword highlighted");
+        editor.Select(editor.TextLength, 0);
+        editor.SelectedText = "\nвправо";
+        Check(editor.SelectionStart == editor.TextLength, "Highlight preserves caret");
+        editor.Undo();
+        Check(editor.Text == source, "Undo ignores color changes");
+        editor.Redo();
+        Check(editor.Text == source + "\nвправо", "Redo restores edited code");
+        editor.Text = source;
+        editor.Select(source.IndexOf("вперед", StringComparison.Ordinal), 1);
+        Check(editor.SelectionColor.ToArgb() == Theme.Accent.ToArgb(), "Reload restores colors in common prefix");
+        editor.Select(0, 0);
+        for (int i = 0; i < 9; i++) Click("Шаг");
+        Check(editor.MarkerLine == 5 && !editor.IsError, "Execution marker follows the loop");
+        Capture("step");
+        editor.Text = "вперед(3)";
+        Click("Шаг");
+        Check(Has("Тик 1"), "Independent training step");
+        Click("Продолжить");
+        editor.Text = "влево\nошибка";
+        Check(!Button("Пауза").Enabled && Button("Запустить").Enabled, "Editing pauses previous program");
+        Click("Проверить");
+        Check(editor.SelectedText == "ошибка", "First invalid line selected");
+        Check(editor.IsError && editor.MarkerLine == 2, "Diagnostic marker points to the invalid line");
+        Capture("error");
+        Click("Шаг");
+        Check(Has("Строка 2") && !Has("ГОТОВО К ЗАПУСКУ"), "Invalid code cannot appear ready");
+        editor.Text = "влево\nвперед(10)";
+        for (int i = 0; i < 3; i++) Click("Шаг");
+        Capture("training-finish");
+        Check(Button("К полю").Enabled && Button("Результаты").Enabled, "Finish actions available immediately");
+        Check(Has("К полю") && Button("Запустить").Enabled, "Solo wall collision");
+        Click("Турнир");
+        Click("Симуляция");
+        Check(Has("ТИК 0001"), "Paused tournament restored");
+        Check(Has("Скорость  ×2"), "Tournament speed restored");
+        Click("История");
+        Click("Открыть");
+        Check(Has("Столкновение со стеной"), "Training result saved");
+        Capture("result");
+        Click("Повтор");
+        Check(Has("ТИК 0000") && !Button("Назад").Enabled, "Replay starts at the initial position");
+        Click("Вперёд");
+        Check(Has("ТИК 0001"), "Replay can step forward");
+        Click("Назад");
+        Click("Смотреть");
+        Click("Пауза");
+        Check(Has("ТИК 0000"), "Replay can step back and pause");
+        for (int i = 0; i < 3; i++) Click("Вперёд");
+        Check(Has("ТИК 0003") && !Button("Вперёд").Enabled &&
+            Views().OfType<ScoreCard>().Single().AccessibleName!.Contains("Столкновение со стеной"), "Replay reaches the same final state");
+        var trace = Views().OfType<ScriptEditor>().Single();
+        Check(trace.ReadOnly && trace.MarkerLine == 2 && trace.Text == "влево\nвперед(10)", "Replay shows the executed line of the saved program");
+        Key(Keys.Home);
+        Key(Keys.Right);
+        Check(trace.MarkerLine == 1 && Has("ТИК 0001"), "Keyboard seek updates the line marker");
+        Key(Keys.End);
+        Check(Has("ТИК 0003") && trace.MarkerLine == 2, "End jumps to the final command");
+        Click("Сначала");
+        WaitFor(() => Has("ТИК 0003") && !Button("Вперёд").Enabled, "Replay timer reaches the end");
+        Check(Has("Сначала") && trace.MarkerLine == 2, "Replay stops at the last frame");
+        Capture("replay");
+        Click("К результатам");
+        Click("Все матчи");
+        Check(Views().Count(c => c.Text == "Открыть") == 1, "Replay does not duplicate history");
+        Click("Симуляция");
+        Check(Has("ТИК 0001"), "Replay preserves paused match");
+        form.Size = form.MinimumSize;
+        Click("Сетевая игра");
+        Check(!Has("Начать матч") && !Has("Готов"), "Room actions hidden before joining");
+        Click("Войти");
+        Check(Has("шестизначный"), "Missing room code diagnosed locally");
+        Click("Главная");
+        Click("Сетевая игра");
+        Capture("online");
+        if (args.Length > 1)
+        {
+            using var guest = new MainForm(data.FullName)
+            {
+                ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+                Location = new Point(-10000, -10000)
+            };
+            guest.Show();
+            StyledButton GuestButton(string caption) => Children(guest).OfType<StyledButton>().Single(b => b.Text == caption);
+            GuestButton("Сетевая игра").PerformClick();
+            var hostFields = Views().OfType<TextBox>().ToArray();
+            var guestFields = Children(guest).OfType<TextBox>().ToArray();
+            hostFields[0].Text = guestFields[0].Text = args[1];
+            hostFields[1].Text = "Алексей";
+            guestFields[1].Text = "Мария";
+            Views().OfType<ScriptEditor>().Single().Text = "влево\nвперед(12)";
+            Click("Создать");
+            WaitFor(() => Has("Готов") && Button("Готов").Enabled, "Create room");
+            Check(hostFields[2].Text.Length == 6 && !Button("Начать матч").Enabled, "Host cannot launch alone");
+            guestFields[2].Text = hostFields[2].Text;
+            GuestButton("Войти").PerformClick();
+            WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled), "Join lobby");
+            WaitFor(() => Views().OfType<Label>().Any(l => l.Text.Contains("Мария")), "Guest visible");
+            GuestButton("Готов").PerformClick();
+            Click("Готов");
+            WaitFor(() => Button("Начать матч").Enabled, "Both ready");
+            Check(!Children(guest).Any(c => c.Text == "Начать матч"), "Guest start hidden");
+            Capture("lobby");
+            Click("Снять готовность");
+            WaitFor(() => Has("готовы 1 из 2"), "Ready revoked");
+            Check(!Button("Начать матч").Enabled, "Revoked readiness disables start");
+            Click("Готов");
+            WaitFor(() => Button("Начать матч").Enabled, "Ready again");
+            Click("Начать матч");
+            Click("Главная");
+            WaitFor(() => Children(guest).Any(c => c.Text.Contains("матч завершён")), "Remote finish");
+            form.Size = new Size(1320, 820);
+            Click("Сетевая игра");
+            WaitFor(() => Has("матч завершён") && Views().OfType<StyledButton>().Any(b => b.Text == "Результаты"), "Local finish");
+            Check(Has("Алексей") && Views().OfType<ScriptEditor>().Single().ReadOnly, "Room identity restored on navigation");
+            Capture("finish");
+            Click("К полю");
+            Check(Has("Итог матча"), "Finish card can be hidden");
+            Click("Итог матча");
+            Click("Результаты");
+            Check(Has("Мария") && Has("Алексей"), "Network result via finish button");
+            Click("История");
+            Check(Views().Count(c => c.Text == "Открыть") == 2, "Two local forms saved one shared result");
+            Click("Сетевая игра");
+            Click("Отключиться");
+            GuestButton("Отключиться").PerformClick();
+            Click("Создать");
+            WaitFor(() => Has("Готов") && Button("Готов").Enabled, "New lobby");
+            guestFields[2].Text = Views().OfType<TextBox>().Last().Text;
+            GuestButton("Войти").PerformClick();
+            WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled) && Has("Мария"), "Join second lobby");
+            guest.Close();
+            WaitFor(() => guest.IsDisposed && Has("готовы 0 из 1"), "Guest closes form");
+            Check(!Has("Мария"), "Closing a lobby window frees the slot");
+            Click("Выйти из комнаты");
+            WaitFor(() => Views().Any(c => c.Text == "Создать"), "Leave empty lobby");
+        }
+        Click("Алгоритмы");
+        form.Size = new Size(1320, 820);
+        Capture("library");
+        Click("Создать алгоритм");
+        Capture("editor");
+        Views().OfType<TextBox>().Single().Text = "Проверка";
+        Views().OfType<ScriptEditor>().Single().Text = "вперед(12)\nвправо\nвперед(8)\nповторить(50)\n    вправо\nконец";
+        Click("Сохранить и в турнир");
+        Check(Views().OfType<ComboBox>().First().Text.Contains("Проверка"), "Saved script assigned");
+        Click("Скорость и лимит");
+        form.Size = form.MinimumSize;
+        Capture("compact");
+        form.Size = new Size(1320, 820);
+        Click("Главная");
+        Click("Быстрый старт");
+        Click("Пауза");
+        Check(Has("1 · Осторожный"), "Quick start uses saved settings, not the setup draft");
+        Click("Турнир");
+        Check(Views().OfType<ComboBox>().First().Text.Contains("Проверка"), "Draft preserved across quick start");
+        Click("Запустить матч");
+        Click("Пауза");
+        Check(Has("1 · Проверка"), "Tournament uses the applied draft");
+        Click("Турнир");
+        Click("Скорость и лимит");
+        Views().OfType<NumericUpDown>().Single(input => input.Maximum == 10000).Value = 50;
+        Click("Запустить матч");
+        Click("Пауза");
+        for (int i = 0; i < 50 && !Has("К полю"); i++) Click("Шаг");
+        Check(Has("К полю"), "Configured local match reaches finish");
+        Capture("local-finish");
+        Views().OfType<StyledButton>().Single(b => b.Text == "Результаты" && !b.IsTab).PerformClick();
+        Capture("standings");
+        Click("Повтор");
+        Check(Views().OfType<ScoreCard>().Count() == 4, "Replay includes all tournament players");
+        for (int i = 0; i < 25 && Button("Вперёд").Enabled; i++) Click("Вперёд");
+        Capture("replay-match");
+        Click("К результатам");
+        Click("История матчей");
+        Capture("history");
+        if (args.Length > 1)
+        {
+            Click("По сети  1");
+            Check(Views().Count(c => c.Text == "Открыть") == 1 && Has("Мария"), "Only network results visible");
+            Click("Открыть");
+            Check(!Has("Повтор"), "No local replay for an online match");
+            Click("История матчей");
+        }
+        Click("Тренировка  1");
+        Check(Views().Count(c => c.Text == "Открыть") == 1 && !Has("Локальный матч"), "Only training results visible");
+        Click("Турнир  1");
+        Check(Views().Count(c => c.Text == "Открыть") == 1 && Has("Локальный матч"), "Only tournament results visible");
+        Click("Открыть");
+        Check(Has("Повтор"), "Replay opens from filtered history");
+        Click("Главная");
+        Capture("recent");
+        Check(Has("К результату") && Has("Последний матч"), "Home offers last result");
+        // Exercise real window state changes without putting the test on the user's desktop.
+        form.Opacity = 0;
+        form.WindowState = FormWindowState.Maximized;
+        Application.DoEvents();
+        Click("Алгоритмы");
+        form.Refresh();
+        Check(form.WindowState == FormWindowState.Maximized && Views().OfType<StyledButton>().All(paint.CoversBuffer),
+            "Maximized library fully repaints buttons");
+        form.WindowState = FormWindowState.Normal;
+        form.Location = new Point(-10000, -10000);
+        form.ClientSize = new Size(1920, 1017);
+        Application.DoEvents();
+        for (int pass = 0; pass < 3; pass++)
+        {
+            Click("Турнир");
+            Click("Симуляция");
+            Click("Алгоритмы");
+            form.Refresh();
+        }
+        Check(paint.HoverAndLeave(Button("Турнир")), "Sidebar restores its background after hover");
+        Check(paint.HoverAndLeave(Button("Создать алгоритм")), "Primary button restores its border after hover");
+        Capture("library-desktop");
+        Click("Турнир");
+        Views().OfType<NumericUpDown>().Single(input => input.Maximum == 4).Value = 2;
+        Click("Запустить матч");
+        Click("Пауза");
+        for (int i = 0; i < 35; i++) Click("Шаг");
+        Check(paint.HoverAndLeave(Button("История")), "Tab restores its background after hover");
+        Click("Продолжить");
+        Check(Has("ТИК 0035") && Views().OfType<ScoreCard>().Count() == 2, "Two-player game at tick 35");
+        Capture("match-desktop");
+        Click("Пауза");
+        Click("Алгоритмы");
+        Capture("library-after-game");
+        Check(stalePixels.Count == 0, $"Buttons fully repaint reused buffers. Failed captions: {stalePixels.Count} " +
+            string.Join(", ", stalePixels.Take(10)));
+        Check(layoutIssues.Count == 0, "Button captions fit without decorative glyphs or redundant status " + string.Join(", ", layoutIssues));
+        return failed == 0 ? 0 : 1;
+    }
+}

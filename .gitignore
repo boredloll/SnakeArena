@@ -4,3 +4,24 @@
 .dotnet/
 **/settings-test.json
 SnakeArena.Server/Data/
+
+*.csproj.user
+/Data/Results/
+/SnakeArena-update-*.zip
+/SnakeArena-visual-*.zip
+/SnakeArena-Windows-*.zip
+/SnakeArena-clean-*.zip
+/SnakeArena-buttons-*.zip
+
+# Local screenshots of previous builds and intermediate UI tests
+/docs/clean/
+/docs/visual/*
+!/docs/visual/Illustration.md
+/docs/buttons/*.png
+!/docs/buttons/home.png
+!/docs/buttons/step.png
+!/docs/buttons/match-desktop.png
+!/docs/buttons/match-small.png
+!/docs/buttons/library-after-game.png
+!/docs/buttons/lobby.png
+!/docs/buttons/finish.png

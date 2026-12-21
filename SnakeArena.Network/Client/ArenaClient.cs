@@ -20,12 +20,15 @@ public sealed class ArenaClient : IDisposable
         _http = new HttpClient { BaseAddress = _baseUri, Timeout = TimeSpan.FromSeconds(10) };
     }
 
-    public Task<RoomJoinedDto> CreateAsync(string name, string script, CancellationToken ct = default) =>
-        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, "Мой алгоритм", script), ct);
+    public Task<RoomJoinedDto> CreateAsync(string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
+        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, algorithm, script), ct);
 
-    public Task<RoomJoinedDto> JoinAsync(string code, string name, string script, CancellationToken ct = default) =>
+    public Task<RoomJoinedDto> JoinAsync(string code, string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
         PostAsync<RoomJoinedDto>($"rooms/{Uri.EscapeDataString(code)}/join",
-            new JoinRoomRequest(code, name, "Мой алгоритм", script), ct);
+            new JoinRoomRequest(code, name, algorithm, script), ct);
+
+    public Task<RoomStateDto> LeaveAsync(string code, string id, CancellationToken ct = default) =>
+        PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/leave", new LeaveRoomRequest(id), ct);
 
     public Task<RoomStateDto> ReadyAsync(string code, string id, bool ready, CancellationToken ct = default) =>
         PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/ready", new ReadyRequest(id, ready), ct);
@@ -42,7 +45,7 @@ public sealed class ArenaClient : IDisposable
         var uri = new UriBuilder(_baseUri)
         {
             Scheme = _baseUri.Scheme == "https" ? "wss" : "ws",
-            Path = $"rooms/{Uri.EscapeDataString(code)}/stream"
+            Path = new Uri(_baseUri, $"rooms/{Uri.EscapeDataString(code)}/stream").AbsolutePath
         }.Uri;
         await socket.ConnectAsync(uri, ct);
         var buffer = new byte[8192];

@@ -28,6 +28,17 @@ results.Save(result);
 Check(results.Get(result.Id)?.Winner == result.Winner, "Saved result could not be opened.");
 Check(results.List().Any(r => r.Id == result.Id), "Saved result missing from history.");
 
+var damaged = Directory.CreateTempSubdirectory("ArenaHistory-");
+var history = new JsonMatchResultStore(damaged.FullName);
+history.Save(result);
+foreach (string content in new[] { "{", "{}", "null", """{"Players":[null]}""" })
+    File.WriteAllText(Path.Combine(damaged.FullName, $"{Guid.NewGuid():N}.json"), content);
+Check(history.List().Single().Id == result.Id, "One unreadable file hid valid history.");
+var shared = result with { Id = Guid.NewGuid() };
+Parallel.For(0, 12, _ => new JsonMatchResultStore(damaged.FullName).Save(shared));
+Check(history.List().Count == 2 && !damaged.EnumerateFiles("*.tmp").Any(), "Concurrent result save failed.");
+Console.WriteLine("History passed: damaged files isolated, concurrent writes idempotent.");
+
 var broken = new GameEngine(settings, [
     new Participant("Broken", "#4FD8B0", new BrokenController()),
     new Participant("Healthy", "#F5A86C", new CarefulController())
@@ -40,6 +51,18 @@ var path = Path.Combine(AppContext.BaseDirectory, "settings-test.json");
 var store = new JsonSettingsStore(path);
 store.Save(settings);
 var restored = store.Load();
+var badSettings = Path.Combine(damaged.FullName, "bad-settings.txt");
+foreach (var content in new[] { """{"PlayerAlgorithms":null}""", """{"Obstacles":null}""",
+                               """{"Obstacles":[{"X":2,"Y":2}]}""" })
+{
+    File.WriteAllText(badSettings, content);
+    try
+    {
+        new JsonSettingsStore(badSettings).Load();
+        throw new Exception("Invalid settings accepted: " + content);
+    }
+    catch (InvalidDataException) { }
+}
 Check(restored.Width == 16 && restored.ParticipantCount == 2 &&
       restored.PlayerAlgorithms.SequenceEqual(settings.PlayerAlgorithms), "Settings round trip failed.");
 
@@ -65,6 +88,151 @@ scriptMatch.Step();
 Check(scriptMatch.Snapshot().Snakes[0].Direction == Direction.Down &&
       scriptMatch.Snapshot().Snakes[1].Direction == Direction.Up,
     "Saved algorithm was not executed independently for each snake.");
+foreach (string source in new[] { "", "# комментарий", "повторить(3)\nконец\nвправо", "вперед(0)", "влево\nконец" })
+    Check(parser.Parse(source).Program is null, $"Invalid source accepted: {source}");
+
+var patrol = parser.Parse("если препятствие спереди\nвперед(1)").Program!;
+var straight = parser.Parse("вперед(100)").Program!;
+var soloSettings = settings.Copy();
+soloSettings.ParticipantCount = 1;
+var solo = new GameEngine(soloSettings, [new Participant("Прямая", "#00ffaa", new ScriptController("Прямая", straight))]);
+while (!solo.IsFinished) solo.Step();
+Check(solo.Tick < soloSettings.MaxTicks, "Training continued after elimination.");
+
+GameEngine Scenario(string source, params GridPoint[] blocks)
+{
+    var options = soloSettings.Copy();
+    options.Obstacles = [.. blocks];
+    var parsedSource = parser.Parse(source);
+    Check(parsedSource.Program is not null, string.Join("; ", parsedSource.Diagnostics));
+    return new GameEngine(options, [new Participant("Тест", "#00ffaa", new ScriptController("Тест", parsedSource.Program!))]);
+}
+
+foreach (string invalid in new[]
+{
+    "если еда слева то\nвлево", "иначе\nвправо", "если стена справа 9 то\nвлево\nконец",
+    "если свободно спереди то\nвправо\nиначе\nиначе\nконец", "если бонус то\nвлево\nконец",
+    "если еда слева то\nвлево\nиначе\nконец", "если стена спереди то\nконец\nвлево"
+}) Check(parser.Parse(invalid).Program is null, $"Bad branch accepted: {invalid}");
+
+var nested = Scenario("""
+    повторить(2)
+        если препятствие спереди 2 и не стена спереди 2 то
+            если свободно слева то
+                влево
+            иначе
+                вправо
+            конец
+        иначе
+            вперёд(1) # продолжаем на следующем тике
+        конец
+    конец
+    вправо
+    """, new GridPoint(4, 2));
+Check(nested.Step().Snakes.Single().Body[0] == new GridPoint(2, 1), "Nested turn must consume one tick.");
+Check(nested.Step().Snakes.Single().Body[0] == new GridPoint(2, 0), "Expected else on second iteration.");
+Check(nested.Step().Snakes.Single().Body[0] == new GridPoint(3, 0), "Loop did not exit.");
+var precedence = Scenario("если стена слева 3 или стена справа и стена спереди то\nвлево\nиначе\nвправо\nконец");
+Check(precedence.Step().Snakes.Single().Direction == Direction.Up, "AND must precede OR.");
+var noAction = Scenario("если стена спереди то\nвправо\nконец");
+var stopped = noAction.Step().Snakes.Single();
+Check(stopped.EliminationReason == "Нет команды движения" && stopped.Body[0] == new GridPoint(2, 2),
+    "No movement may be invented.");
+var collision = Scenario("вперед(2)", new GridPoint(3, 2));
+Check(collision.Step().Snakes.Single().EliminationReason == "Столкновение с препятствием",
+    "A scripted collision must not trigger automatic steering.");
+var legacy = Scenario("если препятствие спереди\nвперед(1)", new GridPoint(3, 2));
+Check(legacy.Step().Snakes.Single().Direction == Direction.Down, "Legacy right turn failed.");
+var sensor = Scenario("если змейка слева то\nвлево\nиначе\nвправо\nконец");
+Check(sensor.Step().Snakes.Single().Direction == Direction.Down, "Unexpected snake on empty field.");
+
+// After five ticks the two heads face each other on row 5, eight cells apart.
+var meet = parser.Parse("вправо\nвперед(2)\nвлево\nвперед(1)\nесли змейка спереди 8 то\nвлево\nиначе\nвправо\nконец").Program!;
+var other = parser.Parse("вправо\nвперед(3)\nвлево\nвперед(1)").Program!;
+var encounter = new GameEngine(settings, [
+    new Participant("A", "#00ffaa", new ScriptController("A", meet)),
+    new Participant("B", "#ffaa00", new ScriptController("B", other))
+]);
+for (int tick = 0; tick < 6; tick++) encounter.Step();
+Check(encounter.Snapshot().Snakes[0].Direction == Direction.Up, "Failed to detect approaching snake.");
+
+foreach (var (kind, points) in new[] { ("еда", 10), ("бонус", 25) })
+{
+    var source = parser.Parse($"если {kind} справа то\nвправо\nиначе\nвперед(1)\nконец").Program!;
+    bool collected = false;
+    for (int seed = 0; seed < 2000 && !collected; seed++)
+    {
+        var options = soloSettings.Copy();
+        options.Seed = seed;
+        var probe = new GameEngine(options, [new Participant("Проверка", "#00ffaa", new ScriptController(kind, source))]);
+        var before = probe.Snapshot();
+        if (!(kind == "еда" ? before.Food : before.Bonuses).Contains(new GridPoint(2, 3))) continue;
+        var moved = probe.Step().Snakes.Single();
+        collected = moved.Direction == Direction.Down && moved.Score == points;
+        break;
+    }
+    Check(collected, $"Failed to detect {kind}.");
+}
+Console.WriteLine("Script branches, distance, loops, explicit movement and sensors passed.");
+
+foreach (var builtIn in BuiltInScript.All)
+{
+    var program = parser.Parse(builtIn.Original).Program ?? throw new Exception($"Invalid example: {builtIn.Name}");
+    for (int seed = 0; seed < 10; seed++)
+    {
+        var options = soloSettings.Copy();
+        options.Seed = seed;
+        var scripted = new GameEngine(options, [new Participant("A", "#00ffaa", new ScriptController(builtIn.Name, program))]);
+        IAlgorithmController? reference = builtIn.Key switch
+        {
+            BuiltInScript.Careful => new CarefulController(),
+            BuiltInScript.Wall => new WallFollowerController(),
+            _ => null
+        };
+        var baseline = reference is null ? null : new GameEngine(options, [new Participant("A", "#00ffaa", reference)]);
+        while (!scripted.IsFinished)
+        {
+            var actual = scripted.Step().Snakes.Single();
+            Check(actual.EliminationReason != "Ошибка алгоритма" && actual.EliminationReason != "Нет команды движения" &&
+                !actual.EliminationReason.Contains("лимит команд"), $"Execution error in {builtIn.Name}");
+            if (baseline == null) continue;
+            var expected = baseline.Step().Snakes.Single();
+            Check(actual.Body.SequenceEqual(expected.Body) && actual.Direction == expected.Direction &&
+                actual.Score == expected.Score && actual.IsActive == expected.IsActive,
+                $"Original controller and script disagree: {builtIn.Name}, tick {scripted.Tick}");
+        }
+    }
+}
+Console.WriteLine("Built-in scripts passed: all examples, 10 seeds each, original controller parity.");
+
+CollisionTests.Run();
+
+int scored = 0, early = 0, draws = 0;
+for (int count = 2; count <= 4; count++)
+for (int seed = 0; seed < 20; seed++)
+{
+    var options = settings.Copy();
+    options.Seed = seed;
+    options.ParticipantCount = count;
+    var roster = Enumerable.Range(0, count).Select(i =>
+        new Participant($"Игрок {i + 1}", "#00ffaa",
+            new ScriptController("Скрипт", seed % 2 == 0 && i == 0 ? straight : patrol))).ToArray();
+    var arena = new GameEngine(options, roster);
+    while (!arena.IsFinished && arena.Tick < options.MaxTicks) arena.Step();
+    var standings = MatchResult.FromSnapshot(arena.Snapshot(), "Локальный матч");
+    Check(standings.Players.Count == count, "Lost participant.");
+    Check(standings.Players.All(p => p.EliminationReason != "Ошибка алгоритма"), "Script failed during match.");
+    if (standings.Players.Any(p => p.Score > 0)) scored++;
+    if (standings.Ticks < options.MaxTicks) early++;
+    if (standings.Players[1].Place == 1)
+    {
+        Check(standings.Winner == "Ничья", "Equal leaders must share first place.");
+        draws++;
+    }
+}
+Check(scored > 0 && early > 0 && draws > 0, "Missing tournament coverage.");
+Console.WriteLine($"60 local matches: {scored} with points, {early} early finishes, {draws} draws.");
+
 Console.WriteLine("Smoke tests passed: simulation, algorithm isolation, JSON settings, saved scripts.");
 
 sealed class BrokenController : IAlgorithmController

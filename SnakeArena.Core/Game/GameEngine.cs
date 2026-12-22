@@ -16,11 +16,13 @@ public sealed class GameEngine
     private readonly HashSet<GridPoint> _food;
     private readonly HashSet<GridPoint> _bonuses;
     private readonly bool _finishWhenOneRemains;
+    private readonly bool _unlimited;
 
-    public GameEngine(ArenaSettings settings, IReadOnlyList<Participant> participants)
+    public GameEngine(ArenaSettings settings, IReadOnlyList<Participant> participants, bool unlimited = false)
     {
         if (settings.Error is { } error) throw new ArgumentException(error, nameof(settings));
         _settings = settings.Copy();
+        _unlimited = unlimited;
         _finishWhenOneRemains = participants.Count > 1;
         if (participants.Count != _settings.ParticipantCount)
             throw new ArgumentException("Число участников не совпадает с настройками.", nameof(participants));
@@ -54,7 +56,7 @@ public sealed class GameEngine
     }
 
     public int Tick { get; private set; }
-    public int MaxTicks => _settings.MaxTicks;
+    public int MaxTicks => _unlimited ? 0 : _settings.MaxTicks;
     public bool IsFinished { get; private set; }
     public event EventHandler<GameSnapshot>? Updated;
 
@@ -153,7 +155,7 @@ public sealed class GameEngine
         while (_food.Count < 3 && TryRandomEmpty(out var point)) _food.Add(point);
         if (_bonuses.Count == 0 && TryRandomEmpty(out var newBonus)) _bonuses.Add(newBonus);
         int remaining = _players.Count(p => p.Snake.IsActive);
-        if (remaining <= (_finishWhenOneRemains ? 1 : 0) || Tick >= _settings.MaxTicks)
+        if (remaining <= (_finishWhenOneRemains ? 1 : 0) || (!_unlimited && Tick >= _settings.MaxTicks))
         {
             IsFinished = true;
             foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))

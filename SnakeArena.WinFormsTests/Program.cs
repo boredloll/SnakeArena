@@ -71,7 +71,7 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var data = Directory.CreateTempSubdirectory("ArenaUI-");
-        using var form = new MainForm(data.FullName)
+        using var form = new MainForm(data.FullName, args.Length > 1 ? args[1] : MainForm.LocalServer)
         {
             ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
             Location = new Point(-10000, -10000)
@@ -273,10 +273,16 @@ internal static class Program
         Check(Has("шестизначный"), "Missing room code diagnosed locally");
         Click("Главная");
         Click("Сетевая игра");
+        var config = Path.Combine(data.FullName, "server.txt");
+        Check(MainForm.ReadServer(data.FullName) == MainForm.LocalServer, "Missing server file uses local server");
+        File.WriteAllText(config, "https://example.org/arena/demo/\n");
+        Check(MainForm.ReadServer(data.FullName) == "https://example.org/arena/demo", "HTTPS server retains the path");
+        File.WriteAllText(config, "bad address");
+        Check(MainForm.ReadServer(data.FullName) == MainForm.LocalServer, "Invalid server file uses local server");
         Capture("online");
         if (args.Length > 1)
         {
-            using var guest = new MainForm(data.FullName)
+            using var guest = new MainForm(data.FullName, "https://example.org/arena")
             {
                 ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
                 Location = new Point(-10000, -10000)
@@ -284,14 +290,24 @@ internal static class Program
             guest.Show();
             StyledButton GuestButton(string caption) => Children(guest).OfType<StyledButton>().Single(b => b.Text == caption);
             guest.OpenOnline(2);
+            Check(guest.OnlineAddress == MainForm.LocalServer, "Local launcher overrides packaged server");
             Check(Children(guest).OfType<TextBox>().Any(c => c.Text == "Игрок 2") &&
                 Children(guest).OfType<ComboBox>().Single().Text.Contains("Юг"), "Second launcher opens with a distinct name and strategy");
             TextBox Field(Form window, string name) => Children(window).OfType<TextBox>().Single(c => c.Name == name);
             string RoomCode(Form window) => Children(window).OfType<Label>().Single(c => c.Name == "RoomCode").Text;
+            Check(form.OnlineAddress == args[1] && !Views().Any(c => c.Name == "ServerAddress"), "Automatic server on launch");
+            Click("Этот ПК");
+            Check(form.OnlineAddress == MainForm.LocalServer && Button("Этот ПК").Selected, "Offline mode uses loopback");
+            Click("Интернет");
+            Check(form.OnlineAddress == args[1] && Button("Интернет").Selected, "Internet mode restores configured endpoint");
+            Click("Свой адрес");
             Field(form, "ServerAddress").Text = "bad address";
             Click("Создать комнату");
             Check(Has("Введите адрес"), "Malformed server address rejected locally");
-            Field(form, "ServerAddress").Text = Field(guest, "ServerAddress").Text = args[1];
+            Click("Сбросить");
+            Check(form.OnlineAddress == args[1], "Reset restores automatic server");
+            GuestButton("Свой адрес").PerformClick();
+            Field(guest, "ServerAddress").Text = args[1];
             Field(form, "PlayerName").Text = "Алексей";
             Field(guest, "PlayerName").Text = "Мария";
             var onlineScript = Views().OfType<ScriptEditor>().Single();
@@ -320,6 +336,38 @@ internal static class Program
             GuestButton("Войти").PerformClick();
             WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled), "Join lobby");
             WaitFor(() => Views().OfType<Label>().Any(l => l.Text.Contains("Мария")), "Guest visible");
+            Check(!Children(guest).Any(c => c.Text == "Настройки матча"), "Guest has no settings button");
+            Click("Настройки матча");
+            Capture("host-settings");
+            Views().OfType<CheckBox>().Single().Checked = true;
+            Click("Применить");
+            WaitFor(() => Children(guest).Any(c => c.Text.Contains("Без лимита")), "Rules received by guest");
+            WaitFor(() => Button("Готов").Enabled, "Host settings applied");
+            using (var third = new MainForm(data.FullName, args[1]))
+            using (var fourth = new MainForm(data.FullName, args[1]))
+            {
+                foreach (var extra in new[] { third, fourth })
+                {
+                    extra.ShowInTaskbar = false;
+                    extra.StartPosition = FormStartPosition.Manual;
+                    extra.Location = new Point(-10000, -10000);
+                    extra.Show();
+                    void Press(string caption) => Children(extra).OfType<StyledButton>().Single(b => b.Text == caption).PerformClick();
+                    Press("Играть по сети");
+                    Field(extra, "PlayerName").Text = extra == third ? "Дмитрий" : "Анна";
+                    Field(extra, "RoomCode").Text = code;
+                    Press("Войти");
+                    WaitFor(() => Children(extra).Any(c => c.Text == "Готов" && c.Enabled), "Additional player");
+                }
+                WaitFor(() => Has("Игроки 4/4"), "Full lobby");
+                Capture("lobby-four");
+                form.Size = new Size(1320, 820);
+                Capture("lobby-wide");
+                form.Size = form.MinimumSize;
+                third.Close();
+                fourth.Close();
+                WaitFor(() => Has("Игроки 2/4"), "Two players left");
+            }
             GuestButton("Готов").PerformClick();
             Click("Готов");
             WaitFor(() => Button("Начать матч").Enabled, "Both ready");
@@ -333,7 +381,7 @@ internal static class Program
             Click("Начать матч");
             WaitFor(() => Views().OfType<ScoreCard>().Count() == 2, "Live scoreboard");
             Check(Has("Алексей") && Has("Мария") && !Has("Снять готовность"), "Both players appear during live match");
-            WaitFor(() => Views().Any(c => c.Text.Contains("ход ") && int.TryParse(c.Text.Split(' ').Last(), out int tick) && tick >= 3), "Live advance");
+            WaitFor(() => Views().Any(c => c.Text.Contains("ход ") && int.TryParse(c.Text.Split("ход ").Last().Split(' ')[0], out int tick) && tick >= 3), "Live advance");
             Capture("live");
             Click("Главная");
             WaitFor(() => Children(guest).Any(c => c.Text == "Ещё раунд"), "Remote finish");
@@ -355,6 +403,20 @@ internal static class Program
             GuestButton("Ещё раунд").PerformClick();
             WaitFor(() => Children(guest).Any(c => c.Text == "Готов" && c.Enabled) && Has("Мария"), "Join second lobby");
             Check(RoomCode(guest) == RoomCode(form) && RoomCode(form) != code && Has("готовы 0 из 2"), "Rematch shares one new room");
+            GuestButton("Готов").PerformClick();
+            Click("Готов");
+            WaitFor(() => Button("Начать матч").Enabled, "Ready after rematch");
+            Click("Начать матч");
+            WaitFor(() => Children(guest).Any(c => c.Text == "Отключиться"), "Guest entered rematch");
+            GuestButton("Отключиться").PerformClick();
+            WaitFor(() => Has("Матч прерван") && Has("Мария» отключился"), "Disconnect notification");
+            WaitFor(() => Children(guest).Any(c => c.Text == "Создать комнату"), "Guest returned to setup");
+            Capture("interrupted");
+            Click("Ещё раунд");
+            WaitFor(() => Has("Готов") && Button("Готов").Enabled, "New lobby after disconnect");
+            Field(guest, "RoomCode").Text = RoomCode(form);
+            GuestButton("Войти").PerformClick();
+            WaitFor(() => Has("Мария") && Children(guest).Any(c => c.Text == "Готов"), "Rejoin after disconnect");
             guest.Close();
             WaitFor(() => guest.IsDisposed && Has("готовы 0 из 1"), "Guest closes form");
             Check(!Has("Мария"), "Closing a lobby window frees the slot");

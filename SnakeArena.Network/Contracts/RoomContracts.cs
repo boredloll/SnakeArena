@@ -6,10 +6,13 @@ namespace SnakeArena.Network.Contracts;
 public sealed record CreateRoomRequest(string HostName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
 public sealed record JoinRoomRequest(string RoomCode, string ParticipantName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
 public sealed record RoomParticipantDto(string Name, string AlgorithmName, bool Ready);
+public sealed record MatchRules(int Width = 30, int Height = 22, int MaxTicks = 600, int TickMilliseconds = 160,
+    int Capacity = 4);
+public sealed record ConfigureRoomRequest(string ParticipantId, MatchRules Rules);
 public sealed record RoomStateDto(string Code, bool Started, bool Finished, int Tick, IReadOnlyList<RoomParticipantDto> Participants,
-    long Revision = 0);
+    long Revision = 0, string? Interruption = null, MatchRules? Rules = null);
 public sealed record RoomJoinedDto(string ParticipantId, RoomStateDto Room);
-public sealed record ReadyRequest(string ParticipantId, bool Ready);
+public sealed record ReadyRequest(string ParticipantId, bool Ready, MatchRules? ExpectedRules = null);
 public sealed record StartRoomRequest(string ParticipantId);
 public sealed record LeaveRoomRequest(string ParticipantId);
 public sealed record RematchRequest(string ParticipantId);

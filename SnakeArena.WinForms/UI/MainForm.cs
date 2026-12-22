@@ -66,10 +66,12 @@ public sealed partial class MainForm : Form
     }
 
     public MainForm() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnakeArena")) { }
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnakeArena"),
+        ReadServer(AppContext.BaseDirectory)) { }
 
-    internal MainForm(string dataDirectory)
+    internal MainForm(string dataDirectory, string defaultServer = LocalServer)
     {
+        _defaultServer = defaultServer;
         _store = new JsonSettingsStore(Path.Combine(dataDirectory, "settings.json"));
         _results = new JsonMatchResultStore(Path.Combine(dataDirectory, "Results"), _ => _skippedResults++);
         _overrides = new ScriptStorage(Path.Combine(dataDirectory, "BuiltIn"));

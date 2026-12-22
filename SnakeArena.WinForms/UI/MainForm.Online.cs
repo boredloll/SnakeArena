@@ -29,7 +29,30 @@ public sealed partial class MainForm
 
     private OnlineSession? _session;
     private Action? _renderOnline;
-    private string _onlineAddress = "http://127.0.0.1:5055";
+    internal const string LocalServer = "http://127.0.0.1:5055";
+    private readonly string _defaultServer;
+    private bool _useLocalServer;
+    private string? _customServer;
+    internal string OnlineAddress => _customServer?.Trim() ?? (_useLocalServer ? LocalServer : _defaultServer);
+
+    internal static string ReadServer(string directory)
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(directory, "server.txt"));
+            if (!file.Exists || file.Length > 2048) return LocalServer;
+            string value = File.ReadAllText(file.FullName).Trim();
+            if (Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                && uri.Scheme == "https" && uri.Host.Length > 0
+                && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0)
+                return value.TrimEnd('/');
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Настройки сервера: {0}", ex.Message);
+        }
+        return LocalServer;
+    }
     private string _onlineName = $"Игрок {Random.Shared.Next(1000, 10000)}";
     private string _onlineDraft = "";
     private string _customSource = "вперед(4)\nвправо";
@@ -44,7 +67,7 @@ public sealed partial class MainForm
         base.OnFormClosing(e);
         if (e.Cancel || e.CloseReason != CloseReason.UserClosing) return;
         if (_leavingOnClose) { e.Cancel = true; return; }
-        if (_session is not { Update.Room.Started: false } s) return;
+        if (_session is not { Update.Room.Finished: false } s) return;
         e.Cancel = true;
         _leavingOnClose = true;
         Enabled = false;
@@ -62,6 +85,8 @@ public sealed partial class MainForm
 
     internal void OpenOnline(int player)
     {
+        _useLocalServer = true;
+        _customServer = null;
         _onlineName = $"Игрок {player}";
         _onlineKey = player == 1 ? "built:north" : "built:south";
         Text = "Snake Arena — " + _onlineName;
@@ -91,13 +116,13 @@ public sealed partial class MainForm
                     }
                     _renderOnline?.Invoke();
                 }, token, session.Id);
-                if (token.IsCancellationRequested || session.Update.Result != null) return;
+                if (token.IsCancellationRequested || session.Update.Result != null || session.Update.Room.Interruption != null) return;
             }
             catch (Exception) when (token.IsCancellationRequested) { return; }
             catch (Exception ex) when (ex is IOException or System.Net.WebSockets.WebSocketException
                 or OperationCanceledException or HttpRequestException or System.Text.Json.JsonException)
             { System.Diagnostics.Trace.TraceWarning("Связь с комнатой: {0}", ex.Message); }
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested || session.Update.Room.Interruption != null || session.Update.Result != null) return;
             if (Environment.TickCount64 - connectedAt >= 10000) failures = 0;
             if (++failures > 3)
             {
@@ -115,7 +140,7 @@ public sealed partial class MainForm
 
     private static string ConnectionError(Exception ex) => ex switch
     {
-        HttpRequestException => "Сервер недоступен. Проверьте адрес. Для игры на одном ПК запустите Start-Network.cmd.",
+        HttpRequestException => "Нет связи с сервером. Для локальной игры запустите Start-Server.cmd и выберите «Этот ПК».",
         OperationCanceledException => "Сервер не ответил вовремя. Повторите попытку.",
         System.Text.Json.JsonException or InvalidDataException => "Проверьте адрес и версию сервера Snake Arena.",
         _ => ex.Message
@@ -144,7 +169,7 @@ public sealed partial class MainForm
         if (_scriptParser.Parse(_onlineDraft).Diagnostics.FirstOrDefault() is { } error)
             throw new ArgumentException(error.ToString());
         string algorithm = _onlineKey is null ? "Мой алгоритм" : BuiltIn(_onlineKey)?.Name ?? _onlineKey[7..];
-        var client = new ArenaClient(_onlineAddress.Trim(), trackPresence: true);
+        var client = new ArenaClient(OnlineAddress, trackPresence: true);
         try
         {
             var joined = previous != null ? await client.RematchAsync(previous.Code, previous.Id)
@@ -175,8 +200,13 @@ public sealed partial class MainForm
     {
         try
         {
-            if (!session.Update.Room.Started && !session.Disconnected)
-                await session.Client.LeaveAsync(session.Code, session.Id);
+            if (!session.Update.Room.Finished)
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await session.Client.LeaveAsync(session.Code, session.Id, limit.Token); }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+                { System.Diagnostics.Trace.TraceWarning("Связь при выходе: {0}", ex.Message); }
+            }
         }
         finally
         {

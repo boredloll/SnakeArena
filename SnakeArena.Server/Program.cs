@@ -9,7 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders().AddConsole().AddDebug();
 bool lan = args.Contains("--lan", StringComparer.OrdinalIgnoreCase) && builder.Configuration.GetValue<bool>("lan");
 var urls = lan ? LanHost.ChooseUrls() : [builder.Configuration["urls"] ?? "http://127.0.0.1:5055"];
-if (urls == null) { Environment.ExitCode = 1; return; }
+if (lan) builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.UseUrls(urls);
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton<RoomRegistry>();
@@ -21,9 +21,11 @@ var app = builder.Build();
 app.UseWebSockets();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
-app.MapPost("/rooms", (CreateRoomRequest request, RoomRegistry rooms) => Execute(() => rooms.Create(request)));
+app.MapPost("/rooms", (CreateRoomRequest request, RoomRegistry rooms) => Execute(() => rooms.Create(request with { TrackPresence = true })));
 app.MapPost("/rooms/{code}/join", (string code, JoinRoomRequest request, RoomRegistry rooms) =>
-    Execute(() => rooms.Join(request with { RoomCode = code })));
+    Execute(() => rooms.Join(request with { RoomCode = code, TrackPresence = true })));
+app.MapPost("/rooms/{code}/settings", (string code, ConfigureRoomRequest request, RoomRegistry rooms) =>
+    Execute(() => rooms.Configure(code, request)));
 app.MapPost("/rooms/{code}/ready", (string code, ReadyRequest request, RoomRegistry rooms) =>
     Execute(() => rooms.SetReady(code, request)));
 app.MapPost("/rooms/{code}/start", (string code, StartRoomRequest request, RoomRegistry rooms) =>
@@ -47,25 +49,27 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
     catch (KeyNotFoundException) { context.Response.StatusCode = 404; return; }
     using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
     {
-        KeepAliveInterval = TimeSpan.FromSeconds(5),
-        KeepAliveTimeout = TimeSpan.FromSeconds(5)
+        KeepAliveInterval = TimeSpan.FromSeconds(1),
+        KeepAliveTimeout = TimeSpan.FromSeconds(2)
     });
     // Keep a receive pending even in an idle lobby. This detects a closed
     // peer, processes ping replies and ends the participant's presence.
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
     var close = socket.ReceiveAsync(new ArraySegment<byte>(new byte[128]), stop.Token);
     long revision = 0;
+    Guid? connection = null;
     using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
     try
     {
+        if (player != null) connection = rooms.Connect(code, player);
         do
         {
             if (close.IsCompleted) break;
-            if (rooms.ReadUpdate(code, ref revision, player) is { } update)
+            if (rooms.ReadUpdate(code, ref revision, player, connection) is { } update)
             {
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(update);
                 await socket.SendAsync(bytes, WebSocketMessageType.Text, true, context.RequestAborted);
-                if (update.Result is not null)
+                if (update.Result is not null || update.Room.Interruption != null)
                 {
                     await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, context.RequestAborted);
                     // Cancelling a pending receive immediately would reset the TCP
@@ -82,6 +86,7 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
     catch (KeyNotFoundException) { }
     finally
     {
+        if (connection is { } id) rooms.Disconnect(code, player!, id);
         stop.Cancel();
         try { await close; }
         catch (OperationCanceledException) { }
@@ -93,12 +98,20 @@ if (lan)
 {
     app.Lifetime.ApplicationStarted.Register(() =>
     {
-        Console.WriteLine($"Адрес сервера для друзей в вашей сети    {urls[1]}");
-        Console.WriteLine("На этом ПК запустите Start-SnakeArena.cmd и выберите «Играть по сети».");
+        Console.WriteLine("Сервер запущен. Откройте SnakeArena.exe → «Играть по сети» → «Этот ПК».");
+        if (urls.Length > 1)
+            Console.WriteLine($"На других компьютерах выберите «Свой адрес» и введите {urls[1]}");
+        else
+            Console.WriteLine("Для двух игроков на этом компьютере откройте игру дважды.");
         Console.WriteLine("Оставьте это окно открытым. Для остановки сервера нажмите Ctrl+C.");
     });
 }
 try { app.Run(); }
+catch (IOException ex) when (ex.InnerException is Microsoft.AspNetCore.Connections.AddressInUseException)
+{
+    Console.Error.WriteLine("Адрес уже занят. Если сервер Snake Arena уже запущен, откройте игру и выберите «Этот ПК».");
+    Environment.ExitCode = 1;
+}
 catch (IOException ex)
 {
     Console.Error.WriteLine("Не удалось запустить сервер. Проверьте, свободен ли порт и доступна ли сеть.");
@@ -119,11 +132,11 @@ public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results, I
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(160));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(40));
         while (await timer.WaitForNextTickAsync(stoppingToken))
             foreach (var code in rooms.ActiveCodes())
             {
-                var snapshot = rooms.Advance(code);
+                var snapshot = rooms.Advance(code, respectInterval: true);
                 if (snapshot?.IsFinished == true && rooms.Result(code) is { } result)
                 {
                     string? warning = null;

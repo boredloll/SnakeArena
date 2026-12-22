@@ -15,7 +15,7 @@ public sealed partial class MainForm
         void Render()
         {
             if (content.IsDisposed || content.Disposing) return;
-            int next = _session == null ? 0 : _session.Update.Snapshot == null ? 1 : 2;
+            int next = _session == null ? 0 : _session.Update.Room.Interruption != null ? 3 : _session.Update.Snapshot == null ? 1 : 2;
             if (next != phase)
             {
                 phase = next;
@@ -27,6 +27,7 @@ public sealed partial class MainForm
                 {
                     0 => OnlineSetup(content),
                     1 => OnlineLobby(content, _session!),
+                    3 => OnlineInterrupted(content, _session!),
                     _ => OnlineMatch(content, _session!)
                 };
                 content.ResumeLayout(true);
@@ -69,7 +70,22 @@ public sealed partial class MainForm
         }
         var name = Field("PlayerName", "Ваше имя", _onlineName, 65, 360);
         name.MaxLength = 32;
-        var address = Field("ServerAddress", "Адрес сервера", _onlineAddress, 150, 360);
+        var address = Field("ServerAddress", "Сервер", _customServer ?? "", 150, 228);
+        var internet = new StyledButton("Интернет") { Bounds = new Rectangle(22, 179, 115, 42) };
+        var local = new StyledButton("Этот ПК") { Bounds = new Rectangle(145, 179, 107, 42) };
+        var changeServer = new StyledButton("") { Bounds = new Rectangle(260, 179, 122, 42) };
+        card.Controls.AddRange([internet, local, changeServer]);
+        address.PlaceholderText = "http://192.168.1.5:5055";
+        void ShowServer()
+        {
+            bool custom = _customServer != null;
+            internet.Visible = local.Visible = !custom;
+            internet.Selected = !custom && OnlineAddress != LocalServer;
+            local.Selected = !custom && OnlineAddress == LocalServer;
+            address.Parent!.Visible = custom;
+            changeServer.Text = custom ? "Сбросить" : "Свой адрес";
+        }
+        ShowServer();
         var create = new StyledButton("Создать комнату", true) { Bounds = new Rectangle(22, 244, 360, 44) };
         card.Controls.Add(create);
         card.Controls.Add(new Panel { BackColor = Theme.Border, Bounds = new Rectangle(22, 312, 360, 1) });
@@ -81,7 +97,19 @@ public sealed partial class MainForm
         status.Height = 88;
         card.Controls.AddRange([join, status]);
         void ClearError() { _onlineError = null; status.Text = ""; }
-        address.TextChanged += (_, _) => { _onlineAddress = address.Text; ClearError(); };
+        address.TextChanged += (_, _) => { _customServer = address.Text; ClearError(); };
+        internet.Click += (_, _) => { _useLocalServer = false; ShowServer(); ClearError(); };
+        local.Click += (_, _) => { _useLocalServer = true; ShowServer(); ClearError(); };
+        changeServer.Click += (_, _) =>
+        {
+            bool edit = _customServer == null;
+            address.Clear();
+            _useLocalServer = false;
+            _customServer = edit ? "" : null;
+            ShowServer();
+            ClearError();
+            if (edit) address.Focus();
+        };
         name.TextChanged += (_, _) => { _onlineName = name.Text; ClearError(); };
         code.TextChanged += (_, _) => { _joinCode = code.Text.Trim(); ClearError(); };
         code.KeyDown += (_, e) =>
@@ -156,7 +184,9 @@ public sealed partial class MainForm
         return () =>
         {
             address.ReadOnly = name.ReadOnly = code.ReadOnly = script.ReadOnly = _busyOnline;
-            choices.Enabled = create.Enabled = join.Enabled = !_busyOnline;
+            internet.Enabled = !_busyOnline && _defaultServer != LocalServer;
+            local.Enabled = !_busyOnline;
+            choices.Enabled = create.Enabled = join.Enabled = changeServer.Enabled = !_busyOnline;
             status.ForeColor = _onlineError != null ? Theme.Danger : Theme.Muted;
             status.Text = _onlineError ?? (_busyOnline ? "Подключение…" : "");
         };

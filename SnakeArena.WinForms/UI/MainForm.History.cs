@@ -90,7 +90,7 @@ public sealed partial class MainForm
             sync.Text = "Загрузка…";
             try
             {
-                using var client = new ArenaClient(_onlineAddress);
+                using var client = new ArenaClient(OnlineAddress);
                 var results = await client.ListResultsAsync();
                 await Task.Run(() => { foreach (var match in results) _results.Save(match); });
                 if (body.IsDisposed) return;

@@ -1,13 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <AssemblyName>SnakeArena</AssemblyName>
+    <RootNamespace>SnakeArena.WinForms</RootNamespace>
+    <Product>Snake Arena</Product>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\Snake.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="server.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <InternalsVisibleTo Include="SnakeArena.WinFormsTests" />
     <EmbeddedResource Include="Assets\Dusk.png" LogicalName="Dusk.png" />
     <EmbeddedResource Include="Assets\Snake.ico" LogicalName="Snake.ico" />

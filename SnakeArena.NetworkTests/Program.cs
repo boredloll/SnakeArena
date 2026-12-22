@@ -1,4 +1,5 @@
 using SnakeArena.Network.Client;
+using SnakeArena.Network.Contracts;
 using SnakeArena.Network.Rooms;
 
 static void Check(bool success, string reason)
@@ -51,16 +52,100 @@ Check(registry.Get(live.Room.Code).Participants.Single().Name == "Остался
 var replacement = registry.Join(new(live.Room.Code, "Ведущий", "Тест", "влево"));
 registry.SetReady(live.Room.Code, new(active.ParticipantId, true));
 registry.SetReady(live.Room.Code, new(replacement.ParticipantId, true));
+var staleConnection = registry.Connect(live.Room.Code, active.ParticipantId);
+registry.Connect(live.Room.Code, active.ParticipantId);
 registry.Start(live.Room.Code, new(active.ParticipantId));
+registry.Disconnect(live.Room.Code, active.ParticipantId, staleConnection);
+Check(!registry.Get(live.Room.Code).Finished, "Old socket cancelled a replacement");
 clock.Now = clock.Now.AddMinutes(2);
 registry.ActiveCodes();
-Check(registry.Get(live.Room.Code).Participants.Count == 2, "Started match lost participants");
+Check(registry.Get(live.Room.Code) is { Finished: true, Interruption: not null } &&
+    registry.Advance(live.Room.Code) == null && registry.Result(live.Room.Code) == null, "Lost participant did not stop match");
 Console.WriteLine("Presence passed: reconnect grace, ready reset, slot release, host transfer, running match.");
 
 var address = args.Length > 0 ? args[0] : "http://127.0.0.1:5055";
 bool failStorage = args.Contains("--fail-storage");
+async Task<Task> Listen(ArenaClient client, RoomJoinedDto seat, CancellationToken token, Action<RoomUpdate>? observe = null)
+{
+    var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var watch = client.WatchAsync(seat.Room.Code, update =>
+    {
+        observe?.Invoke(update);
+        opened.TrySetResult();
+    }, token, seat.ParticipantId);
+    await Task.WhenAny(opened.Task, watch).WaitAsync(TimeSpan.FromSeconds(7));
+    if (!opened.Task.IsCompleted) { await watch; throw new Exception("No room stream"); }
+    return watch;
+}
+
 using var first = new ArenaClient(address);
 using var second = new ArenaClient(address);
+// Both explicit leave and a lost participant stream must end the match for everyone.
+foreach (bool drop in new[] { false, true })
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    using var lost = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+    if (drop && args.Contains("--lobby-only")) await Task.Delay(2000);
+    var ownerSeat = await first.CreateAsync("Ведущий", "вперед(30)");
+    string room = ownerSeat.Room.Code;
+    var visitor = await second.JoinAsync(room, "Гость", "вперед(30)");
+    RoomUpdate? last = null;
+    var ownerStream = await Listen(first, ownerSeat, timeout.Token, update => last = update);
+    var visitorStream = await Listen(second, visitor, lost.Token);
+    var rules = new MatchRules(36, 24, 0, 250, drop ? 4 : 2);
+    await ExpectRejection(() => second.ConfigureAsync(room, visitor.ParticipantId, rules), "только ведущему");
+    await ExpectRejection(() => first.ConfigureAsync(room, ownerSeat.ParticipantId, rules with { Width = 1 }), "Ширина");
+    await first.ReadyAsync(room, ownerSeat.ParticipantId, true);
+    var changed = await first.ConfigureAsync(room, ownerSeat.ParticipantId, rules);
+    Check(changed.Rules == rules && changed.Participants.All(p => !p.Ready), "Wrong lobby rules or readiness");
+    var otherStreams = new List<Task>();
+    var others = new List<RoomUpdate>();
+    for (int i = 2; i < rules.Capacity; i++)
+    {
+        var extra = second;
+        var seat = await extra.JoinAsync(room, $"Участник {i + 1}", "вперед(30)");
+        otherStreams.Add(await Listen(extra, seat, timeout.Token, update =>
+        {
+            if (update.Room.Interruption != null) lock (others) others.Add(update);
+        }));
+        await extra.ReadyAsync(room, seat.ParticipantId, true);
+    }
+    await ExpectRejection(() => second.JoinAsync(room, "Лишний", "влево"), "заполнена");
+    if (drop) await ExpectRejection(() => first.ConfigureAsync(room, ownerSeat.ParticipantId,
+        rules with { Capacity = 2 }), "больше игроков");
+    await ExpectRejection(() => second.ReadyAsync(room, visitor.ParticipantId, true, expectedRules: new()), "изменились");
+    await first.ReadyAsync(room, ownerSeat.ParticipantId, true);
+    await second.ReadyAsync(room, visitor.ParticipantId, true);
+    await first.StartAsync(room, ownerSeat.ParticipantId);
+    await ExpectRejection(() => first.ConfigureAsync(room, ownerSeat.ParticipantId, rules), "После старта");
+    await ExpectRejection(() => second.JoinAsync(room, "Поздний", "влево"), "Подключиться нельзя");
+    await Task.Delay(400, timeout.Token);
+    if (drop)
+    {
+        lost.Cancel();
+        try { await visitorStream; } catch (OperationCanceledException) { }
+        catch (System.Net.WebSockets.WebSocketException) { }
+    }
+    else
+    {
+        await second.LeaveAsync(room, visitor.ParticipantId);
+        await visitorStream;
+    }
+    await ownerStream;
+    await Task.WhenAll(otherStreams);
+    Check(others.Count == rules.Capacity - 2 && others.All(x => x.Room.Tick == last?.Room.Tick &&
+        x.Result == null && x.Room.Interruption == last?.Room.Interruption), "Not all players received the same interruption");
+    Check(last is { Room.Finished: true, Room.Interruption: not null, Result: null,
+        Snapshot: { Width: 36, Height: 24, IsFinished: true } } && last.Room.Interruption.Contains("Гость"),
+        "Interrupted match continued or produced a winner");
+    await ExpectRejection(() => second.JoinAsync(room, "Поздний", "влево"), "завершён");
+    var fresh = await first.RematchAsync(room, ownerSeat.ParticipantId);
+    Check(fresh.Room.Rules == rules && !fresh.Room.Started, "Rematch lost settings");
+    await first.LeaveAsync(fresh.Room.Code, fresh.ParticipantId);
+    Console.WriteLine($"PASS interrupted match, drop={drop}, permissions, rules, late join and rematch");
+}
+if (args.Contains("--lobby-only")) return;
+using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(55));
 var host = await first.CreateAsync("Игрок 1", "вперед(30)", algorithm: "Прямая");
 code = host.Room.Code;
 await ExpectRejection(() => second.JoinAsync(code, "игрок 1", "влево"), "занято");
@@ -71,6 +156,9 @@ await ExpectRejection(() => second.StartAsync(code, guest.ParticipantId), "со�
 await first.ReadyAsync(code, host.ParticipantId, true);
 await ExpectRejection(() => first.StartAsync(code, host.ParticipantId), "готов");
 await second.ReadyAsync(code, guest.ParticipantId, true);
+await ExpectRejection(() => first.StartAsync(code, host.ParticipantId), "потерял связь");
+var hostWatch = await Listen(first, host, duration.Token);
+var guestWatch = await Listen(second, guest, duration.Token);
 var started = await first.StartAsync(code, host.ParticipantId);
 Check(started.Started, "Матч не запущен.");
 await ExpectRejection(() => second.JoinAsync(code, "В", "вправо"), "уже начался");
@@ -102,6 +190,7 @@ async Task<Guid> Observe(ArenaClient client, string room)
 
 var ids = await Task.WhenAll(Observe(first, code), Observe(second, code));
 Check(ids[0] == ids[1], "Клиенты получили разные результаты.");
+await Task.WhenAll(hostWatch, guestWatch);
 var history = await second.ListResultsAsync();
 if (!failStorage)
     Check(history.Single(r => r.Id == ids[0]).Players.Any(p => p.AlgorithmName == "Прямая"), "Не сохранено название стратегии.");
@@ -128,8 +217,11 @@ Check(remaining.Participants.Single().Name == "Второй", "Выход уча
 var returned = await first.JoinAsync(code, "Первый", "вперед(10)");
 await first.ReadyAsync(code, returned.ParticipantId, true);
 await second.ReadyAsync(code, guest.ParticipantId, true);
+var secondHost = await Listen(second, guest, duration.Token);
+var secondGuest = await Listen(first, returned, duration.Token);
 await second.StartAsync(code, guest.ParticipantId);
 await Observe(second, code);
+await Task.WhenAll(secondHost, secondGuest);
 // Break an idle stream and reconnect with the same seat. Exercise the
 // WebSocket heartbeat on a quiet room longer than the 8 second ready timeout.
 using var tracked = new ArenaClient(address, trackPresence: true);
@@ -165,10 +257,12 @@ using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
     var full = seats.MaxBy(p => p.Room.Revision)!.Room;
     Check(full.Participants.Count == 4 && full.Participants[0].Ready, "Lost idle player on reconnect");
     await ExpectRejection(() => second.JoinAsync(code, "Пятый", "влево"), "заполнена");
+    var guestStreams = await Task.WhenAll(seats.Select(p => Listen(second, p, wait.Token)));
     foreach (var seat in seats) await second.ReadyAsync(code, seat.ParticipantId, true);
     await tracked.StartAsync(code, owner.ParticipantId);
     var four = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Observe(first, code)));
     await watch;
+    await Task.WhenAll(guestStreams);
     Check(four.Distinct().Count() == 1, "Four observers received different results");
 }
 Console.WriteLine("Reconnection passed: interrupted stream, idle heartbeat, four players, fifth rejected, shared result.");

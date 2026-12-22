@@ -5,31 +5,28 @@ using System.Net.Sockets;
 internal static class LanHost
 {
     // LAN hosting is opt-in. Never listen on all adapters or on a public address.
-    public static string[]? ChooseUrls()
+    public static string[] ChooseUrls()
     {
         var addresses = NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
             .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => (n.Name, a.Address)))
             .Where(a => IsPrivate(a.Address)).DistinctBy(a => a.Address).ToArray();
-        if (addresses.Length == 0)
+        const string local = "http://127.0.0.1:5055";
+        if (addresses.Length == 0) return [local];
+
+        Console.WriteLine("Snake Arena — резервный сервер");
+        Console.WriteLine("0. Только этот компьютер (Enter)");
+        for (int i = 0; i < addresses.Length; i++)
+            Console.WriteLine($"{i + 1}. {addresses[i].Name} — {addresses[i].Address}");
+        while (true)
         {
-            Console.WriteLine("Нет подключения к локальной сети. Проверьте Wi-Fi или кабель.");
-            return null;
+            Console.Write("Для игры с других компьютеров введите номер общей сети и нажмите Enter: ");
+            var answer = Console.ReadLine()?.Trim();
+            if (string.IsNullOrEmpty(answer) || answer == "0") return [local];
+            if (int.TryParse(answer, out int index) && index >= 1 && index <= addresses.Length)
+                return [local, $"http://{addresses[index - 1].Address}:5055"];
+            Console.WriteLine("Выберите номер из списка.");
         }
-        int index = 1;
-        if (addresses.Length > 1)
-        {
-            Console.WriteLine("Выберите сеть, в которой находятся другие игроки.");
-            for (int i = 0; i < addresses.Length; i++)
-                Console.WriteLine($"{i + 1}. {addresses[i].Name}  {addresses[i].Address}");
-            Console.Write("Номер сети: ");
-            if (!int.TryParse(Console.ReadLine(), out index) || index < 1 || index > addresses.Length)
-            {
-                Console.WriteLine("Сеть не выбрана.");
-                return null;
-            }
-        }
-        return ["http://127.0.0.1:5055", $"http://{addresses[index - 1].Address}:5055"];
     }
 
     private static bool IsPrivate(IPAddress address) => address.AddressFamily == AddressFamily.InterNetwork &&

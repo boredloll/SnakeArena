@@ -11,6 +11,10 @@ SnakeArena.Server/Data/
 /SnakeArena-visual-*.zip
 /SnakeArena-Windows-*.zip
 /Play/
+/Play-Net10/
+/Play-Net10.zip
+/SnakeArena.WinForms/server.txt
+/SnakeArena-Online-*.zip
 /docs/release/*.png
 !/docs/release/home.png
 !/docs/release/online.png

@@ -39,8 +39,11 @@ public sealed class ArenaClient : IDisposable
     public Task<RoomStateDto> LeaveAsync(string code, string id, CancellationToken ct = default) =>
         PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/leave", new LeaveRoomRequest(id), ct);
 
-    public Task<RoomStateDto> ReadyAsync(string code, string id, bool ready, CancellationToken ct = default) =>
-        PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/ready", new ReadyRequest(id, ready), ct);
+    public Task<RoomStateDto> ReadyAsync(string code, string id, bool ready, CancellationToken ct = default, MatchRules? expectedRules = null) =>
+        PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/ready", new ReadyRequest(id, ready, expectedRules), ct);
+
+    public Task<RoomStateDto> ConfigureAsync(string code, string id, MatchRules rules, CancellationToken ct = default) =>
+        PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/settings", new ConfigureRoomRequest(id, rules), ct);
 
     public Task<RoomStateDto> StartAsync(string code, string id, CancellationToken ct = default) =>
         PostAsync<RoomStateDto>($"rooms/{Uri.EscapeDataString(code)}/start", new StartRoomRequest(id), ct);
@@ -80,7 +83,7 @@ public sealed class ArenaClient : IDisposable
             if (update is not null)
             {
                 onUpdate(update);
-                if (update.Result != null)
+                if (update.Result != null || update.Room.Interruption != null)
                 {
                     using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                     try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, finish.Token); }

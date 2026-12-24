@@ -7,8 +7,8 @@ public sealed record BuiltInScript(string Key, string Name, string Description)
 
     public static IReadOnlyList<BuiltInScript> All { get; } =
     [
-        new(Careful, "Осторожный", "Идёт прямо, затем проверяет левый поворот."),
-        new(Wall, "Обход стены", "Сначала проверяет путь справа."),
+        new(Careful, "Осторожный", "Обходит только стены и блоки."),
+        new(Wall, "Обход стены", "Держится справа. Перед змейкой идёт прямо."),
         new("built:collector", "Собиратель", "Ищет еду и бонусы в соседних клетках."),
         new("built:square", "Квадрат", "Повторяет маршрут с четырьмя поворотами."),
         new("built:north", "Север", "Дуэль 30 × 22 · участник 1 против «Юга»."),

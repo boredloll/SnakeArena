@@ -5,7 +5,7 @@ namespace SnakeArena.WinForms.UI.Controls;
 
 internal sealed partial class ScriptEditor
 {
-    private static readonly Regex Tokens = new(@"#[^\n]*|\b(?:впер[её]д|влево|вправо|если|иначе|то|конец|повторить|и|или|не|бонус|еда|стена|препятствие|пусто|свободно|змейка|\d+)\b",
+    private static readonly Regex Tokens = new(@"#[^\n]*|\b(?:впер[её]д|влево|вправо|если|иначе|то|конец|повторить|и|или|не|бонус|еда|стена|препятствие|пусто|свободно|змейка|встреча|\d+)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private string? _paintedText;
     private bool _coloring;

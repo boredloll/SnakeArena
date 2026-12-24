@@ -11,17 +11,20 @@ public sealed class AlgorithmView
 {
     private readonly CellKind[,] _cells;
 
-    internal AlgorithmView(CellKind[,] cells, GridPoint head, Direction direction, int tick)
+    internal AlgorithmView(CellKind[,] cells, GridPoint head, Direction direction, int tick, bool headOn)
     {
         _cells = cells;
         Head = head;
         Direction = direction;
         Tick = tick;
+        HeadOn = headOn;
     }
 
     public GridPoint Head { get; }
     public Direction Direction { get; }
     public int Tick { get; }
+    // Both heads would collide if they continued straight for one tick.
+    public bool HeadOn { get; }
     public CellKind Inspect(Direction direction, int distance = 1)
     {
         if (distance is < 1 or > 8) throw new ArgumentOutOfRangeException(nameof(distance));

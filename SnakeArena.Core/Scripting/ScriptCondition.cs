@@ -11,6 +11,7 @@ internal sealed class ScriptCondition
     {
         public bool Evaluate(AlgorithmView view)
         {
+            if (Kind == "встреча") return view.HeadOn != Negate;
             var direction = Side switch
             {
                 "слева" => view.Direction.TurnLeft(),
@@ -46,14 +47,14 @@ internal sealed class ScriptCondition
             string kind = Read();
             bool negate = kind == "не";
             if (negate) kind = Read();
-            if (kind is not ("еда" or "бонус" or "змейка" or "стена" or "препятствие" or "пусто" or "свободно"))
+            if (kind is not ("еда" or "бонус" or "змейка" or "стена" or "препятствие" or "пусто" or "свободно" or "встреча"))
                 throw new FormatException("Укажите тип клетки, например «если еда слева то».");
-            var side = Read();
+            var side = kind == "встреча" ? "спереди" : Read();
             if (side is not ("спереди" or "слева" or "справа"))
                 throw new FormatException("Укажите направление: спереди, слева или справа.");
             int distance = 1;
             var next = Read();
-            if (next != "" && next is not ("и" or "или" or "то"))
+            if (kind != "встреча" && next != "" && next is not ("и" or "или" or "то"))
             {
                 if (!int.TryParse(next, out distance) || distance is < 1 or > 8)
                     throw new FormatException("Расстояние должно быть от 1 до 8 клеток.");

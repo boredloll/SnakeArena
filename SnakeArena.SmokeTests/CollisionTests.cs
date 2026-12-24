@@ -28,6 +28,66 @@ internal static class CollisionTests
     public static void Run()
     {
         string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Examples", name + ".snake"));
+        // After nine moves both heads face each other on row 6, at x=7 and x=8 or 9.
+        const string approach = "вправо\nвперед(3)\nвлево\nвперед(4)\n";
+        var strategies = new[] { "Осторожный", "Обход стены" };
+        foreach (int width in new[] { 16, 17 })
+        foreach (var first in strategies)
+        foreach (var second in strategies)
+        foreach (bool grow in new[] { false, true })
+        {
+            var settings = new ArenaSettings { Width = width, Height = 13, ParticipantCount = 2,
+                Food = [new(1,1), new(1,2), new(1,3)], Bonuses = [new(1,4)] };
+            if (grow) settings.Food.Add(new(3,6));
+            var game = new GameEngine(settings, [Player("A", approach + Read(first)), Player("B", approach + Read(second))]);
+            for (int tick = 0; tick < 10; ++tick) game.Step();
+            var final = game.Snapshot();
+            Check(final.IsFinished && final.Tick == 10 && final.Snakes[0].IsActive == grow &&
+                !final.Snakes[1].IsActive && final.Snakes[1].EliminationReason.StartsWith("Лобовое столкновение"),
+                $"Head-on missed: {first} / {second}, width={width}, grow={grow}, " +
+                $"directions={final.Snakes[0].Direction}/{final.Snakes[1].Direction}");
+        }
+        // A body, a perpendicular head and a blocked gap are not head-on targets.
+        SnakeSnapshot AfterApproach(string script, string other, bool obstacle = false, bool body = false, int width = 17)
+        {
+            var options = new ArenaSettings { Width = width, Height = body ? 12 : 13, ParticipantCount = 2,
+                Food = [new(1,1), new(1,2), new(1,3)], Bonuses = [new(1,4)] };
+            if (obstacle) options.Obstacles.Add(new(8,6));
+            if (body) options.Food.Add(new(12,9));
+            var game = new GameEngine(options, [Player("A", approach + script), Player("B", other)]);
+            for (int tick = 0; tick < 10; tick++) game.Step();
+            return game.Snapshot().Snakes[0];
+        }
+        var careful = Read("Осторожный");
+        var wall = Read("Обход стены");
+        Check(AfterApproach(careful, approach + wall, obstacle: true).Direction == Direction.Up,
+            "An obstacle between the heads must block the sensor");
+        Check(AfterApproach(wall, approach + careful, obstacle: true).Direction == Direction.Down,
+            "The wall follower lost its right turn");
+        const string crossing = "вперед(5)\nвправо\nвперед(9)";
+        foreach (var script in new[] { careful, wall })
+        {
+            foreach (var hitBody in new[] { false, true })
+            {
+                var hit = AfterApproach(script, crossing, body: hitBody, width: 16);
+                Check(!hit.IsActive && hit.EliminationReason == "Столкновение с телом",
+                    "An occupied cell ahead must cause a collision, not a detour");
+            }
+
+            // Grow to six cells and turn back toward the body with an open escape to the left.
+            var loop = new ArenaSettings { Width = 16, Height = 12, MaxTicks = 50,
+                Food = [new(3,2), new(4,2), new(5,2), new(5,3), new(5,4), new(1,1), new(1,2), new(1,3)] };
+            var crash = Play(loop, Player("A", "вперед(3)\nвправо\nвперед(1)\nвправо\nвправо\n" + script));
+            Check(crash.Tick == 8 && !crash.Snakes[0].IsActive &&
+                crash.Snakes[0].EliminationReason == "Столкновение с собой", "Self hit was avoided");
+        }
+        Check(AfterApproach(careful, crossing).Direction == Direction.Right,
+            "A perpendicular opponent two cells away is not head-on");
+        Check(AfterApproach(wall, crossing).Direction == Direction.Down,
+            "A passing head must not override a right turn");
+        Check(AfterApproach("если встреча то\nвлево\nиначе\nвперед(1)\nконец", approach + careful).Direction == Direction.Up,
+            "A custom algorithm must be allowed to dodge");
+        Console.WriteLine("Head-on checks passed: 16 strategy/length/spacing combinations, obstacles, body, self, crossing and dodge.");
         string north = Read("Север"), south = Read("Юг");
         foreach (int width in new[] { 30, 31 })
         foreach (int grow in new[] { 0, 1, 2 })

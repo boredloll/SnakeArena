@@ -1,3 +1,4 @@
+using SnakeArena.Core.Scripting;
 using SnakeArena.Network.Client;
 using SnakeArena.Network.Contracts;
 using SnakeArena.Network.Rooms;
@@ -145,6 +146,28 @@ foreach (bool drop in new[] { false, true })
     Console.WriteLine($"PASS interrupted match, drop={drop}, permissions, rules, late join and rematch");
 }
 if (args.Contains("--lobby-only")) return;
+
+// Drive the two strategies to adjacent, opposing cells and compare both clients' final frames.
+using (var duel = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+{
+    const string approach = "вправо\nвперед(3)\nвлево\nвперед(4)\n";
+    string Strategy(string key) => approach + BuiltInScript.All.Single(item => item.Key == key).Original;
+    var left = await first.CreateAsync("А", Strategy(BuiltInScript.Careful));
+    var room = left.Room.Code;
+    var right = await second.JoinAsync(room, "Б", Strategy(BuiltInScript.Wall));
+    await first.ConfigureAsync(room, left.ParticipantId, new MatchRules(16, 13, 50, 100, 2));
+    RoomUpdate? leftFrame = null, rightFrame = null;
+    var leftStream = await Listen(first, left, duel.Token, update => leftFrame = update);
+    var rightStream = await Listen(second, right, duel.Token, update => rightFrame = update);
+    await first.ReadyAsync(room, left.ParticipantId, true);
+    await second.ReadyAsync(room, right.ParticipantId, true);
+    await first.StartAsync(room, left.ParticipantId);
+    await Task.WhenAll(leftStream, rightStream);
+    Check(leftFrame?.Result is { Ticks: 10 } result && rightFrame?.Result?.Id == result.Id &&
+        result.Players.Any(p => p.EliminationReason.StartsWith("Лобовое столкновение")),
+        "Clients disagreed on the head-on collision");
+    Console.WriteLine("PASS server resolved a head-on collision at tick 10 for both clients");
+}
 using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(55));
 var host = await first.CreateAsync("Игрок 1", "вперед(30)", algorithm: "Прямая");
 code = host.Room.Code;
@@ -266,7 +289,7 @@ using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
     Check(four.Distinct().Count() == 1, "Four observers received different results");
 }
 Console.WriteLine("Reconnection passed: interrupted stream, idle heartbeat, four players, fifth rejected, shared result.");
-Console.WriteLine($"Network tests passed: two clients, readiness, roles, leave, rejoin, three games, storage failure = {failStorage}.");
+Console.WriteLine($"Network tests passed: two clients, readiness, roles, leave, rejoin, head-on collision, storage failure = {failStorage}.");
 
 sealed class TestClock : TimeProvider
 {

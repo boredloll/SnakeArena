@@ -78,12 +78,26 @@ public sealed class GameEngine
         // Every controller observes the same world before any snake moves.
         var moving = _players.Where(p => p.Snake.IsActive).ToArray();
         var cells = BuildCells();
+        var heads = moving.ToDictionary(p => p.Snake.Head, p => p.Snake);
+        bool HeadOn(SnakeState snake)
+        {
+            var step = snake.Direction.Offset();
+            var target = snake.Head + step;
+            // Adjacent heads swap cells. With one free cell between them they share a target.
+            if (!heads.TryGetValue(target, out var other))
+            {
+                if (!Inside(target) || cells[target.X, target.Y] is CellKind.Obstacle or CellKind.Snake)
+                    return false;
+                if (!heads.TryGetValue(target + step, out other)) return false;
+            }
+            return other.Direction == snake.Direction.TurnLeft().TurnLeft();
+        }
         var intents = new Dictionary<Guid, (GridPoint Target, Direction Direction)>();
         foreach (var (snake, controller) in moving)
         {
             try
             {
-                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick));
+                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick, HeadOn(snake)));
                 var direction = command switch
                 {
                     SnakeCommand.MoveForward => snake.Direction,
@@ -105,7 +119,6 @@ public sealed class GameEngine
 
         // A head swap crosses an edge. All other head-on contests share a target.
         // Keep start-of-tick occupancy even if a controller failed during this tick.
-        var heads = moving.ToDictionary(p => p.Snake.Head, p => p.Snake);
         var contests = new Dictionary<GridPoint, List<SnakeState>>();
         foreach (var (snake, _) in moving)
         {

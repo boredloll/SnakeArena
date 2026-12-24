@@ -11,7 +11,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <None Update="server.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Update="server.txt" Condition="'$(IncludeServerAddress)' != 'false'" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <InternalsVisibleTo Include="SnakeArena.WinFormsTests" />
     <EmbeddedResource Include="Assets\Dusk.png" LogicalName="Dusk.png" />
     <EmbeddedResource Include="Assets\Snake.ico" LogicalName="Snake.ico" />

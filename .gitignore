@@ -10,6 +10,7 @@ SnakeArena.Server/Data/
 /SnakeArena-update-*.zip
 /SnakeArena-visual-*.zip
 /SnakeArena-Windows-*.zip
+/SnakeArena-Windows-x64/
 /Play/
 /Play-HeadOn/
 /Play-Net10/

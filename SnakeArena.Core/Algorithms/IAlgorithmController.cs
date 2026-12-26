@@ -6,7 +6,7 @@ public enum SnakeCommand { MoveForward, TurnLeft, TurnRight }
 
 public enum CellKind { Empty, Wall, Obstacle, Food, Bonus, Snake }
 
-// The engine builds a fresh array each tick. Only Inspect exposes its contents.
+// Движок создаёт карту клеток в начале тика. Стратегия читает её через Inspect.
 public sealed class AlgorithmView
 {
     private readonly CellKind[,] _cells;
@@ -23,7 +23,7 @@ public sealed class AlgorithmView
     public GridPoint Head { get; }
     public Direction Direction { get; }
     public int Tick { get; }
-    // Both heads would collide if they continued straight for one tick.
+    // При движении обеих змеек прямо головы поменяются клетками или попадут в одну клетку.
     public bool HeadOn { get; }
     public CellKind Inspect(Direction direction, int distance = 1)
     {
@@ -35,6 +35,7 @@ public sealed class AlgorithmView
     }
 }
 
+// Стратегия получает обзор поля и выбирает одну команду на текущий тик.
 public interface IAlgorithmController
 {
     string Name { get; }

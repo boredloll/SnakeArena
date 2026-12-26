@@ -12,6 +12,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private DateTimeOffset _nextCleanup;
     private readonly Dictionary<string, Room> _rooms = new(StringComparer.OrdinalIgnoreCase);
+    // Одна блокировка синхронизирует HTTP-запросы, чтение через WebSocket и серверные тики.
     private readonly object _sync = new();
     private readonly ScriptParser _parser = new();
 
@@ -50,8 +51,8 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
         }
     }
 
-    // Keep the old result available to slower clients. Only players who ask to
-    // play again take a slot in the next lobby.
+    // Старая комната сохраняет итог для клиентов, которые ещё его получают.
+    // В новый раунд переходят только игроки, запросившие повторный матч.
     public RoomJoinedDto Rematch(string code, RematchRequest request)
     {
         lock (_sync)
@@ -100,6 +101,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
             if (room.Rules != rules)
             {
                 room.Rules = rules;
+                // При изменении правил каждый участник подтверждает готовность заново.
                 foreach (var player in room.Players) player.Ready = false;
                 room.Revision++;
             }
@@ -154,6 +156,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
             if (room.Players.Any(p => p.LastSeen.HasValue && p.Connection == null))
                 throw new InvalidOperationException("Участник потерял связь. Дождитесь подключения.");
             string[] colors = ["#4FD8B0", "#F5A86C", "#8BA7FF", "#DE8CED"];
+            // Для каждого игрока сервер создаёт собственный интерпретатор скрипта.
             var participants = room.Players.Select((p, i) =>
             {
                 var parsed = _parser.Parse(p.Source);
@@ -180,6 +183,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
                 var now = _clock.GetUtcNow();
                 if (now < room.NextStep) return null;
                 room.NextStep = room.NextStep.AddMilliseconds(room.Rules.TickMilliseconds);
+                // После задержки назначаем следующий ход от текущего времени, чтобы не выполнять тики подряд.
                 if (room.NextStep <= now) room.NextStep = now.AddMilliseconds(room.Rules.TickMilliseconds);
             }
             var snapshot = room.Game?.Step();
@@ -232,6 +236,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
                     throw new KeyNotFoundException("Соединение заменено.");
                 if (player.LastSeen.HasValue) player.LastSeen = _clock.GetUtcNow();
             }
+            // Номер версии позволяет отправлять клиенту только изменившееся состояние.
             if (revision == room.Revision) return null;
             revision = room.Revision;
             return new(room.ToDto(), room.Snapshot(), room.Published ? room.Result : null, room.StorageWarning);
@@ -263,7 +268,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
                         if (stale != null) room.Interrupt(stale);
                         continue;
                     }
-                    // A brief outage must not remove the player or transfer ownership.
+                    // В лобби сначала сбрасываем готовность. Место освобождается только при более долгом отсутствии связи.
                     foreach (var p in room.Players)
                     {
                         if (!p.Ready || p.LastSeen is not { } seen || now - seen < TimeSpan.FromSeconds(8)) continue;

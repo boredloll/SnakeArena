@@ -2,6 +2,7 @@ using SnakeArena.Core.Models;
 
 namespace SnakeArena.Core.Algorithms;
 
+// При свободном пути стратегия отдаёт предпочтение повороту направо. Перед змейкой она идёт прямо.
 public sealed class WallFollowerController : IAlgorithmController
 {
     public string Name => "Обход стены";
@@ -14,6 +15,7 @@ public sealed class WallFollowerController : IAlgorithmController
     }
 }
 
+// Стратегия идёт прямо, пока впереди нет стены или блока, затем пробует обойти их слева.
 public sealed class CarefulController : IAlgorithmController
 {
     public string Name => "Осторожный";

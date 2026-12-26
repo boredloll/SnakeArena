@@ -5,6 +5,7 @@ namespace SnakeArena.Core.Game;
 
 public sealed record Participant(string Name, string ColorHex, IAlgorithmController Controller);
 
+// Движок применяет одни и те же правила в локальной и сетевой игре.
 public sealed class GameEngine
 {
     internal const string EqualHeads = "Лобовое столкновение · равная длина";
@@ -43,6 +44,7 @@ public sealed class GameEngine
                 starts[i], directions[i]), p.Controller));
         }
 
+        // Удаляем предметы со стартовых клеток, из препятствий и из клеток с конкурирующими предметами.
         foreach (var point in starts.Take(participants.Count))
         {
             _food.Remove(point);
@@ -60,6 +62,7 @@ public sealed class GameEngine
     public bool IsFinished { get; private set; }
     public event EventHandler<GameSnapshot>? Updated;
 
+    // Копии коллекций фиксируют состояние поля на конкретном тике для интерфейса, сети и повтора.
     public GameSnapshot Snapshot() => new(
         _settings.Width, _settings.Height, Tick, IsFinished,
         _obstacles.ToArray(), _food.ToArray(), _bonuses.ToArray(),
@@ -75,7 +78,7 @@ public sealed class GameEngine
     {
         if (IsFinished) return Snapshot();
 
-        // Every controller observes the same world before any snake moves.
+        // Все стратегии видят одно и то же поле до перемещения любой змейки.
         var moving = _players.Where(p => p.Snake.IsActive).ToArray();
         var cells = BuildCells();
         var heads = moving.ToDictionary(p => p.Snake.Head, p => p.Snake);
@@ -83,7 +86,7 @@ public sealed class GameEngine
         {
             var step = snake.Direction.Offset();
             var target = snake.Head + step;
-            // Adjacent heads swap cells. With one free cell between them they share a target.
+            // Соседние головы меняются клетками, а через одну свободную клетку претендуют на общую цель.
             if (!heads.TryGetValue(target, out var other))
             {
                 if (!Inside(target) || cells[target.X, target.Y] is CellKind.Obstacle or CellKind.Snake)
@@ -92,6 +95,7 @@ public sealed class GameEngine
             }
             return other.Direction == snake.Direction.TurnLeft().TurnLeft();
         }
+        // Сначала собираем направления и цели всех змей. Ошибка стратегии выводит из игры только её участника.
         var intents = new Dictionary<Guid, (GridPoint Target, Direction Direction)>();
         foreach (var (snake, controller) in moving)
         {
@@ -117,8 +121,8 @@ public sealed class GameEngine
             }
         }
 
-        // A head swap crosses an edge. All other head-on contests share a target.
-        // Keep start-of-tick occupancy even if a controller failed during this tick.
+        // Лобовое столкновение происходит при обмене клетками голов или при движении в общую клетку.
+        // Для столкновений действует занятость клеток на начало тика, включая хвосты и тела выбывших на этом ходу змеек.
         var contests = new Dictionary<GridPoint, List<SnakeState>>();
         foreach (var (snake, _) in moving)
         {
@@ -141,6 +145,7 @@ public sealed class GameEngine
             }
         }
 
+        // В споре за одну клетку проходит единственная самая длинная змейка. При равной максимальной длине выбывают все претенденты.
         foreach (var group in contests.Values.Where(group => group.Count > 1))
         {
             int longest = group.Max(s => s.Length);
@@ -152,6 +157,7 @@ public sealed class GameEngine
             }
         }
 
+        // Только после проверки столкновений выжившие перемещаются и получают очки. Длина растёт при подборе еды.
         foreach (var (snake, _) in _players.Where(p => p.Snake.IsActive))
         {
             var intent = intents[snake.Id];
@@ -190,6 +196,7 @@ public sealed class GameEngine
         return cells;
     }
 
+    // Предметы появляются на случайной свободной клетке внутри поля. На его внешнем ряду новые предметы не размещаются.
     private bool TryRandomEmpty(out GridPoint point)
     {
         var empty = new List<GridPoint>();

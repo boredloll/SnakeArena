@@ -10,6 +10,7 @@ internal sealed partial class ArenaBoard
     private MatchResult? _result;
     private bool _collapsed;
 
+    // Рисует итог матча поверх поля и предоставляет переход к подробным результатам.
     public void Finish(MatchResult result, Action details)
     {
         if (_result?.Id == result.Id) return;

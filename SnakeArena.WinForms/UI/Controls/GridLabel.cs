@@ -1,6 +1,6 @@
 namespace SnakeArena.WinForms.UI.Controls;
 
-// Standard Label adds a left inset proportional to the font size.
+// Стандартный Label добавляет слева отступ в зависимости от размера шрифта. Своя отрисовка выравнивает текст по сетке.
 internal sealed class GridLabel : Label
 {
     protected override void OnPaint(PaintEventArgs e)

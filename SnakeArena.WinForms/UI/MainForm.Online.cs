@@ -35,6 +35,7 @@ public sealed partial class MainForm
     private string? _customServer;
     internal string OnlineAddress => _customServer?.Trim() ?? (_useLocalServer ? LocalServer : _defaultServer);
 
+    // Считываем адрес интернет-сервера из server.txt рядом с приложением.
     internal static string ReadServer(string directory)
     {
         try
@@ -93,6 +94,7 @@ public sealed partial class MainForm
         Navigate("Сетевая игра");
     }
 
+    // Принимаем обновления комнаты и пытаемся восстановить связь после временного обрыва.
     private async Task WatchRoom(OnlineSession session)
     {
         var token = session.Watch.Token;
@@ -104,6 +106,7 @@ public sealed partial class MainForm
             {
                 await session.Client.WatchAsync(session.Code, update =>
                 {
+                    // Запоздалый кадр не должен перезаписать более свежее состояние, полученное через HTTP.
                     if (token.IsCancellationRequested || IsDisposed || update.Room.Revision < session.Update.Room.Revision) return;
                     session.Reconnecting = null;
                     session.Update = update;
@@ -146,6 +149,7 @@ public sealed partial class MainForm
         _ => ex.Message
     };
 
+    // Флаг занятости защищает от повторного запуска действий кнопками, пока ждём ответа сервера.
     private async Task RoomAction(Func<Task> action)
     {
         if (_busyOnline || _leavingOnClose) return;

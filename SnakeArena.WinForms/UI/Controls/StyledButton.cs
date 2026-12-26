@@ -37,8 +37,8 @@ internal sealed class StyledButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        // ButtonBase reuses a graphics buffer. Repaint the entire client area,
-        // including the margins outside the rounded rectangle, on every pass.
+        // ButtonBase повторно использует графический буфер. При каждой отрисовке обновляем всю область кнопки,
+        // включая фон за пределами скруглённого прямоугольника.
         var g = e.Graphics;
         var background = Parent?.BackColor ?? Theme.Background;
         using var brush = new SolidBrush(Color.FromArgb(255, background));

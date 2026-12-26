@@ -7,7 +7,7 @@ internal sealed class ArenaCombo : ComboBox
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
-        // Include off-screen rendering (WM_PRINT / WM_PRINTCLIENT).
+        // Учитываем отрисовку вне экрана через WM_PRINT и WM_PRINTCLIENT.
         bool printing = m.Msg is 0x0317 or 0x0318 && m.WParam != IntPtr.Zero;
         if ((!printing && m.Msg != 0x000F) || !IsHandleCreated) return;
         using var g = printing ? Graphics.FromHdc(m.WParam) : CreateGraphics();

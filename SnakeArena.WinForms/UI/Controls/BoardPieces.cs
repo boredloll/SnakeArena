@@ -4,7 +4,7 @@ namespace SnakeArena.WinForms.UI.Controls;
 
 internal static class BoardPieces
 {
-    // One static sprite per pickup. Reuse the same pixels on the board and in its legend.
+    // Для еды и бонуса храним по одному спрайту. Поле и легенда используют одинаковые изображения.
     private static readonly Bitmap Apple = Sprite(
         [Color.Transparent, Color.FromArgb(188, 50, 95), Theme.Danger, Color.FromArgb(255, 176, 171),
             Color.White, Theme.Accent, Color.FromArgb(38, 156, 118)],

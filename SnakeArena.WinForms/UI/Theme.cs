@@ -29,7 +29,7 @@ internal static class Theme
     public static void DarkScroll(Control control) =>
         control.HandleCreated += (_, _) => SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
 
-    // Keep font metrics in the same units as our pixel-sized controls.
+    // Размер шрифта переводится в пиксели, чтобы использовать те же единицы, что и у элементов интерфейса.
     public static Font Font(float size, FontStyle style = FontStyle.Regular) =>
         new("Segoe UI", size * 96f / 72f, style, GraphicsUnit.Pixel);
 

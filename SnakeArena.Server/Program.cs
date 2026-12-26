@@ -20,6 +20,7 @@ builder.Services.AddHostedService<MatchTicker>();
 var app = builder.Build();
 app.UseWebSockets();
 
+// HTTP API принимает действия игроков и выдаёт сохранённую историю. Текущее поле передаётся по отдельному потоку.
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapPost("/rooms", (CreateRoomRequest request, RoomRegistry rooms) => Execute(() => rooms.Create(request with { TrackPresence = true })));
 app.MapPost("/rooms/{code}/join", (string code, JoinRoomRequest request, RoomRegistry rooms) =>
@@ -52,8 +53,8 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
         KeepAliveInterval = TimeSpan.FromSeconds(1),
         KeepAliveTimeout = TimeSpan.FromSeconds(2)
     });
-    // Keep a receive pending even in an idle lobby. This detects a closed
-    // peer, processes ping replies and ends the participant's presence.
+    // Оставляем операцию чтения активной даже в лобби, чтобы принимать ответы на ping
+    // и обнаруживать закрытие сокета.
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
     var close = socket.ReceiveAsync(new ArraySegment<byte>(new byte[128]), stop.Token);
     long revision = 0;
@@ -72,8 +73,8 @@ app.Map("/rooms/{code}/stream", async (HttpContext context, string code, RoomReg
                 if (update.Result is not null || update.Room.Interruption != null)
                 {
                     await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, context.RequestAborted);
-                    // Cancelling a pending receive immediately would reset the TCP
-                    // connection before the last snapshot reaches the peer.
+                    // Даём клиенту время завершить обмен кадрами закрытия после отправки итога.
+                    // Мгновенная отмена чтения может закрыть TCP-соединение до получения последнего снимка.
                     stop.CancelAfter(TimeSpan.FromSeconds(2));
                     await close;
                     break;
@@ -128,6 +129,7 @@ static IResult Execute<T>(Func<T> action)
     catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
 }
 
+// Фоновая служба регулярно проверяет активные комнаты. Время следующего хода определяет каждая комната.
 public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results, ILogger<MatchTicker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -146,6 +148,7 @@ public sealed class MatchTicker(RoomRegistry rooms, IMatchResultStore results, I
                         logger.LogError(ex, "Не удалось записать результат {ResultId} комнаты {Code}", result.Id, code);
                         warning = "Итог не сохранён на сервере.";
                     }
+                    // Публикуем итог после попытки записи, чтобы клиент сразу получил и предупреждение о возможном сбое.
                     rooms.PublishResult(code, warning);
                 }
             }

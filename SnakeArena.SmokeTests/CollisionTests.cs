@@ -28,7 +28,7 @@ internal static class CollisionTests
     public static void Run()
     {
         string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Examples", name + ".snake"));
-        // After nine moves both heads face each other on row 6, at x=7 and x=8 or 9.
+        // Через девять ходов головы смотрят друг на друга на строке y=6, в клетках x=7 и x=8 или x=9.
         const string approach = "вправо\nвперед(3)\nвлево\nвперед(4)\n";
         var strategies = new[] { "Осторожный", "Обход стены" };
         foreach (int width in new[] { 16, 17 })
@@ -47,7 +47,7 @@ internal static class CollisionTests
                 $"Head-on missed: {first} / {second}, width={width}, grow={grow}, " +
                 $"directions={final.Snakes[0].Direction}/{final.Snakes[1].Direction}");
         }
-        // A body, a perpendicular head and a blocked gap are not head-on targets.
+        // Тело, повёрнутая поперёк голова и блок между головами не считаются встречей.
         SnakeSnapshot AfterApproach(string script, string other, bool obstacle = false, bool body = false, int width = 17)
         {
             var options = new ArenaSettings { Width = width, Height = body ? 12 : 13, ParticipantCount = 2,
@@ -74,7 +74,7 @@ internal static class CollisionTests
                     "An occupied cell ahead must cause a collision, not a detour");
             }
 
-            // Grow to six cells and turn back toward the body with an open escape to the left.
+            // Выращиваем змейку до шести клеток и направляем её к своему телу, оставив свободный поворот влево.
             var loop = new ArenaSettings { Width = 16, Height = 12, MaxTicks = 50,
                 Food = [new(3,2), new(4,2), new(5,2), new(5,3), new(5,4), new(1,1), new(1,2), new(1,3)] };
             var crash = Play(loop, Player("A", "вперед(3)\nвправо\nвперед(1)\nвправо\nвправо\n" + script));
@@ -98,7 +98,7 @@ internal static class CollisionTests
                 Food = [new(1,1), new(1,2), new(1,3), new(15,10)],
                 Bonuses = [new(2,4), new(1,4)]
             };
-            // On the odd-width board the heads exchange cells, so keep both cells empty.
+            // На поле нечётной ширины головы меняются клетками. Обе клетки оставляем без еды и бонусов.
             if (width == 31) options.Food.Remove(new(15,10));
             if (grow == 1) options.Food.Add(new(2,3));
             if (grow == 2) options.Food.Add(new(width - 3,18));
@@ -113,7 +113,7 @@ internal static class CollisionTests
                 Check(final.Snakes[grow - 1].Length == (width == 30 ? 3 : 2), "Wrong survivor growth");
         }
 
-        // Approach the centre from all four sides on tick 10.
+        // На десятом тике все четыре змейки подходят к центру с разных сторон.
         Participant[] Roster() =>
         [
             Player("A", "вправо\nвперед(3)\nвлево\nвперед(5)"),
@@ -123,7 +123,7 @@ internal static class CollisionTests
         ];
         var arena = new ArenaSettings { Width = 17, Height = 13, MaxTicks = 50,
             Food = [new(1,1), new(1,2), new(1,3)], Bonuses = [new(1,4)] };
-        // A and C meet on the top row. B crosses C's old head while D stays alive.
+        // A и C встречаются в верхнем ряду. B целится в прежнюю клетку головы C, а D остаётся в игре.
         arena.ParticipantCount = 4;
         var ongoing = new GameEngine(arena, [
             Player("A", "вперед(12)"),
@@ -147,7 +147,7 @@ internal static class CollisionTests
         var tied = MatchResult.FromSnapshot(Play(arena, Roster()), "Тест");
         Check(tied.Winner == "Ничья" && tied.Players.Count(p => p.Place == 1) == 2, "Two longest heads tied");
 
-        // A grows along the top row. B moves into the neck, not into the new head.
+        // A растёт вдоль верхнего ряда, а B сталкивается с её телом позади головы.
         arena.Food = [new(3,2), new(4,2), new(5,2), new(1,1), new(1,2), new(1,3)];
         var body = Play(arena, Player("A", "вперед(20)"), Player("B", "вперед(3)\nвправо\nвперед(10)"));
         Check(body.Snakes[0].IsActive && body.Snakes[1].EliminationReason == "Столкновение с телом", "Body collision");

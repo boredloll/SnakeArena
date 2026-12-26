@@ -15,6 +15,7 @@ public sealed class ArenaSettings
     public List<GridPoint> Bonuses { get; set; } = [];
     public List<string> PlayerAlgorithms { get; set; } = ["built:careful", "built:wall", "built:careful", "built:wall"];
 
+    // Ошибка вычисляется из текущих настроек и не сохраняется в JSON.
     [JsonIgnore]
     public string? Error => Obstacles is null || Food is null || Bonuses is null || PlayerAlgorithms is null
             ? "Отсутствуют списки объектов или алгоритмов." :
@@ -30,6 +31,7 @@ public sealed class ArenaSettings
     internal GridPoint[] Starts() =>
         [new(2, 2), new(Width - 3, Height - 3), new(Width - 3, 2), new(2, Height - 3)];
 
+    // Копируем списки отдельно, чтобы правки настроек не меняли уже начатый матч.
     public ArenaSettings Copy() => new()
     {
         Width = Width, Height = Height, ParticipantCount = ParticipantCount,

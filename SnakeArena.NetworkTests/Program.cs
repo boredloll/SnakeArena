@@ -36,7 +36,7 @@ Check(registry.ActiveCodes().Contains(code), "Active game expired");
 try { registry.Get(idle.Room.Code); throw new Exception("Abandoned lobby still exists"); }
 catch (KeyNotFoundException) { }
 
-// A lost lobby stream must not block other players indefinitely.
+// Проверяем, что при потере связи в лобби готовность сбрасывается, а место позже освобождается.
 var live = registry.Create(new("Ведущий", "Тест", "влево", true));
 var active = registry.Join(new(live.Room.Code, "Остался", "Тест", "влево", true));
 var silent = registry.Join(new(live.Room.Code, "Без сети", "Тест", "влево", true));
@@ -81,7 +81,7 @@ async Task<Task> Listen(ArenaClient client, RoomJoinedDto seat, CancellationToke
 
 using var first = new ArenaClient(address);
 using var second = new ArenaClient(address);
-// Both explicit leave and a lost participant stream must end the match for everyone.
+// И выход через кнопку, и потеря связи участника должны завершать матч для всех.
 foreach (bool drop in new[] { false, true })
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -147,7 +147,7 @@ foreach (bool drop in new[] { false, true })
 }
 if (args.Contains("--lobby-only")) return;
 
-// Drive the two strategies to adjacent, opposing cells and compare both clients' final frames.
+// Подводим головы к соседним клеткам навстречу друг другу и сравниваем финальные кадры двух клиентов.
 using (var duel = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
 {
     const string approach = "вправо\nвперед(3)\nвлево\nвперед(4)\n";
@@ -245,8 +245,8 @@ var secondGuest = await Listen(first, returned, duration.Token);
 await second.StartAsync(code, guest.ParticipantId);
 await Observe(second, code);
 await Task.WhenAll(secondHost, secondGuest);
-// Break an idle stream and reconnect with the same seat. Exercise the
-// WebSocket heartbeat on a quiet room longer than the 8 second ready timeout.
+// Разрываем соединение в лобби и переподключаемся на то же место.
+// Проверяем сигнал присутствия по WebSocket дольше восьмисекундного порога сброса готовности.
 using var tracked = new ArenaClient(address, trackPresence: true);
 var owner = await tracked.CreateAsync("Ведущий", "влево");
 code = owner.Room.Code;

@@ -9,6 +9,7 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore
 
     public ArenaSettings Load()
     {
+        // При первом запуске используются настройки по умолчанию.
         if (!File.Exists(filePath)) return new ArenaSettings();
         var settings = JsonSerializer.Deserialize<ArenaSettings>(File.ReadAllText(filePath, System.Text.Encoding.UTF8), Options)
             ?? throw new InvalidDataException("Файл настроек пуст.");
@@ -21,6 +22,7 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore
         if (settings.Error is { } error) throw new ArgumentException(error, nameof(settings));
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        // Пишем во временный файл рядом с основным, чтобы при сбое записи сохранить прежние настройки.
         var temporary = $"{filePath}.{Guid.NewGuid():N}.tmp";
         try
         {

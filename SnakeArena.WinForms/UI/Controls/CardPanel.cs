@@ -13,6 +13,7 @@ internal sealed class CardPanel : Panel
         DoubleBuffered = ResizeRedraw = true;
     }
 
+    // Скругляем рамку, закрашивая область за её пределами цветом родительского элемента.
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;

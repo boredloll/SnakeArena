@@ -4,7 +4,7 @@ using System.Net.Sockets;
 
 internal static class LanHost
 {
-    // LAN hosting is opt-in. Never listen on all adapters or on a public address.
+    // Режим локальной сети включается явно. Сервер слушает loopback и при наличии один частный IPv4-адрес.
     public static string[] ChooseUrls()
     {
         var addresses = NetworkInterface.GetAllNetworkInterfaces()

@@ -2,6 +2,7 @@ namespace SnakeArena.Core.Scripting;
 
 public enum ScriptOperation { Forward, TurnLeft, TurnRight, RepeatStart, RepeatEnd, IfBlocked, BranchFalse, Jump }
 
+// Аргумент может хранить число шагов, число повторов или позицию перехода.
 public sealed record ScriptInstruction(ScriptOperation Operation, int Argument, int Line)
 {
     internal ScriptCondition? Condition { get; init; }

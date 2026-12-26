@@ -5,6 +5,7 @@ using SnakeArena.Core.Storage;
 using SnakeArena.Core.Scripting;
 using SnakeArena.Core.Statistics;
 
+// При нарушении ожидаемого правила программа завершает проверку исключением.
 static void Check(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
@@ -153,7 +154,7 @@ Check(legacy.Step().Snakes.Single().Direction == Direction.Down, "Legacy right t
 var sensor = Scenario("если змейка слева то\nвлево\nиначе\nвправо\nконец");
 Check(sensor.Step().Snakes.Single().Direction == Direction.Down, "Unexpected snake on empty field.");
 
-// After five ticks the two heads face each other on row 5, eight cells apart.
+// Через пять тиков головы смотрят друг на друга на строке y=5, расстояние между ними составляет восемь клеток.
 var meet = parser.Parse("вправо\nвперед(2)\nвлево\nвперед(1)\nесли змейка спереди 8 то\nвлево\nиначе\nвправо\nконец").Program!;
 var other = parser.Parse("вправо\nвперед(3)\nвлево\nвперед(1)").Program!;
 var encounter = new GameEngine(settings, [

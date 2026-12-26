@@ -6,8 +6,8 @@ namespace SnakeArena.WinFormsTests;
 
 internal static class Program
 {
-    // DrawToBitmap starts with a clean target. Actual button buffers may still
-    // contain the previous control, including its text and border.
+    // DrawToBitmap рисует на чистой поверхности. В графическом буфере кнопки могут остаться
+    // текст и рамка предыдущего элемента.
     private sealed class PaintProbe : Control
     {
         [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
@@ -479,7 +479,7 @@ internal static class Program
         Click("Главная");
         Capture("recent");
         Check(Has("К результату") && Has("Последний матч"), "Home offers last result");
-        // Exercise real window state changes without putting the test on the user's desktop.
+        // Проверяем реальные изменения состояния окна, располагая тестовую форму за пределами видимой области.
         form.Opacity = 0;
         form.WindowState = FormWindowState.Maximized;
         Application.DoEvents();

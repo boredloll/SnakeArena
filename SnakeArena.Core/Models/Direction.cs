@@ -1,5 +1,6 @@
 namespace SnakeArena.Core.Models;
 
+// Значения перечислены по часовой стрелке, поэтому повороты вычисляются по остатку от деления на четыре.
 public enum Direction { Up, Right, Down, Left }
 
 public static class DirectionExtensions

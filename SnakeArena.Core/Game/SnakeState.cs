@@ -31,6 +31,7 @@ public sealed class SnakeState
     public bool IsActive { get; internal set; } = true;
     public string EliminationReason { get; internal set; } = "—";
 
+    // Голова хранится в начале списка. При росте хвост остаётся на месте, поэтому длина увеличивается.
     internal void Move(GridPoint next, bool grow)
     {
         _body.Insert(0, next);

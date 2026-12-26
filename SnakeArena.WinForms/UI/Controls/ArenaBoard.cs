@@ -33,6 +33,7 @@ internal sealed partial class ArenaBoard : Control
         Resize += (_, _) => LayoutFinish();
     }
 
+    // Принимает готовый снимок движка и запрашивает перерисовку поля.
     public void Show(GameSnapshot snapshot)
     {
         if (_result != null && !snapshot.IsFinished) ClearFinish();

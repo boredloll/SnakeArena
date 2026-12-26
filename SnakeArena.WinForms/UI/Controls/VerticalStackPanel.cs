@@ -29,6 +29,7 @@ internal sealed class VerticalStackPanel : Panel
         ArrangeChildren();
     }
 
+    // Располагает видимые элементы сверху вниз и пересчитывает их ширину при изменении панели.
     private void ArrangeChildren()
     {
         if (_arranging) return;

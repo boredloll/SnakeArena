@@ -21,7 +21,7 @@ internal sealed partial class ScriptEditor
         get => base.Text;
         set
         {
-            // Loading a complete document also replaces the formatting of unchanged lines.
+            // При загрузке целого документа форматирование сбрасывается даже на строках с прежним текстом.
             _paintedText = null;
             base.Text = value;
             if (Created) Highlight();
@@ -85,8 +85,8 @@ internal sealed partial class ScriptEditor
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr GetOleInterface(IntPtr handle, int message, IntPtr unused, out IntPtr ole);
 
-    // RichEdit's Text Object Model changes independent ranges, never the active selection.
-    // Suspend format undo records so the next undo still undoes the user's text.
+    // Через текстовую модель RichEdit окрашиваем отдельные диапазоны, сохраняя выделение пользователя.
+    // Подсветка не записывается в историю отмены. Команда отмены применяется к правке текста.
     internal void Highlight()
     {
         if (!_supported || _coloring || !IsHandleCreated) return;
@@ -107,7 +107,7 @@ internal sealed partial class ScriptEditor
         bool readOnly = ReadOnly;
         try
         {
-            // RichEdit denies TOM formatting in read-only mode. Restore it before returning to the message loop.
+            // Для подсветки временно снимаем режим чтения. Перед возвратом в цикл сообщений восстанавливаем его.
             if (readOnly) ReadOnly = false;
             dynamic document = Marshal.GetObjectForIUnknown(ole);
             document.Freeze();

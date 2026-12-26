@@ -12,11 +12,13 @@ public sealed class ScriptParser
     {
         var instructions = new List<ScriptInstruction>();
         var diagnostics = new List<ScriptDiagnostic>();
+        // Стек хранит позиции открытых блоков инструкций. Вложенный блок закрывается первым.
         var blocks = new Stack<int>();
         var lines = source.Replace("\r", "").Split('\n');
         for (int index = 0; index < lines.Length; index++)
         {
             var lineNumber = index + 1;
+            // Убираем комментарий после # и приводим команду к единому виду, сохраняя исходный номер строки.
             var line = lines[index].Split('#', 2)[0].Trim().ToLowerInvariant();
             if (line.Length == 0) continue;
             var words = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -45,6 +47,7 @@ public sealed class ScriptParser
                 }
                 if (start + 1 == instructions.Count) diagnostics.Add(new(lineNumber, "Пустая ветка «если»."));
                 blocks.Pop();
+                // Ложное условие ведёт в тело ветки «иначе». Из истинной ветки новая команда перехода пропустит «иначе».
                 instructions[start] = instructions[start] with { Argument = instructions.Count + 1 };
                 blocks.Push(instructions.Count);
                 instructions.Add(new(ScriptOperation.Jump, 0, lineNumber));
@@ -58,6 +61,7 @@ public sealed class ScriptParser
                 }
                 if (start + 1 == instructions.Count)
                     diagnostics.Add(new(instructions[start].Line, "Добавьте команды внутрь блока."));
+                // Для повтора добавляем инструкцию конца цикла. Для условия проставляем адрес перехода за блок.
                 if (instructions[start].Operation == ScriptOperation.RepeatStart)
                     instructions.Add(new(ScriptOperation.RepeatEnd, 0, lineNumber));
                 else

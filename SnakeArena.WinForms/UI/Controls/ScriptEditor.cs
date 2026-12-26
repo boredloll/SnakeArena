@@ -41,7 +41,7 @@ internal sealed partial class ScriptEditor : RichTextBox
 
     private static string Spaces(int depth) => new(' ', Math.Max(0, depth) * Step);
 
-    // EM_REPLACESEL with undo enabled keeps each indentation edit reversible.
+    // Замена через EM_REPLACESEL с включённой отменой позволяет отменить правку отступа.
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr undo, string text);
 

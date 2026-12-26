@@ -15,6 +15,7 @@ public sealed class ScriptStorage(string directory)
     {
         var path = PathFor(name);
         Directory.CreateDirectory(directory);
+        // Сначала записываем текст во временный файл, затем заменяем им сохранённый скрипт.
         var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
         try
         {

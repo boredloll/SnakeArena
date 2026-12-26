@@ -17,13 +17,14 @@ public sealed record MatchResult(
     public static MatchResult FromSnapshot(GameSnapshot snapshot, string mode, string? roomCode = null)
     {
         if (!snapshot.IsFinished) throw new ArgumentException("Матч ещё не завершён.", nameof(snapshot));
-        // A shared head-on elimination is a draw even if one player collected more bonuses.
+        // При равном числе пройденных тиков совместное лобовое выбытие считается ничьей независимо от очков.
         static (bool Alive, int Ticks, bool TiedHeads, int Points) Rank(SnakeSnapshot snake)
         {
             bool tie = snake.EliminationReason == GameEngine.EqualHeads;
             return (snake.IsActive, snake.TicksSurvived, tie, tie ? 0 : snake.Score);
         }
 
+        // Место определяет ранг. Имя задаёт порядок отображения при равном ранге.
         var ordered = snapshot.Snakes.OrderByDescending(Rank).ThenBy(s => s.Name, StringComparer.Ordinal).ToArray();
         var players = new PlayerResult[ordered.Length];
         for (int i = 0; i < ordered.Length; i++)

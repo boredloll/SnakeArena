@@ -6,6 +6,7 @@ namespace SnakeArena.WinForms.UI;
 
 public sealed partial class MainForm
 {
+    // В кадре тренировки сохраняется строка команды, которую можно подсветить при просмотре.
     private sealed record RecordedFrame(GameSnapshot State, int Line);
     private sealed class Recording
     {
@@ -20,6 +21,7 @@ public sealed partial class MainForm
 
         public void Append(GameSnapshot state, int line = 0)
         {
+            // При заполнении буфера удаляем самый старый кадр, чтобы объём записи оставался ограниченным.
             if (_frames.Count == Capacity) _frames.Dequeue();
             _frames.Enqueue(new RecordedFrame(state, line));
         }
@@ -34,6 +36,7 @@ public sealed partial class MainForm
 
     private readonly Recording _practiceFrames = new();
     private readonly Recording _matchFrames = new();
+    // Для просмотра тренировки сохраняем текст скрипта, с которым она была запущена.
     private sealed record Replay(MatchResult Result, RecordedFrame[] Frames, string? Source);
     private Replay? _lastReplay;
     private ReplaySlider? _timeline;

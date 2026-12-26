@@ -22,6 +22,7 @@ public sealed partial class MainForm
         return (leave, retry);
     }
 
+    // Строим лобби и возвращаем действие для обновления его элементов при изменении комнаты.
     private Action OnlineLobby(Panel content, OnlineSession s)
     {
         var (container, players) = OnlineColumns(content);
@@ -209,6 +210,7 @@ public sealed partial class MainForm
         };
     }
 
+    // Сетевой экран рисует снимки, полученные с сервера. Симуляция выполняется на сервере.
     private Action OnlineMatch(Panel content, OnlineSession s)
     {
         var bar = new Panel { Dock = DockStyle.Top, Height = 62 };

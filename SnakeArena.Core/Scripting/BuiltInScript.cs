@@ -1,5 +1,6 @@
 namespace SnakeArena.Core.Scripting;
 
+// Встроенные стратегии выбираются по служебному ключу. Имя и описание используются в интерфейсе.
 public sealed record BuiltInScript(string Key, string Name, string Description)
 {
     public const string Careful = "built:careful";

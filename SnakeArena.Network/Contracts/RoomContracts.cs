@@ -3,6 +3,7 @@ using SnakeArena.Core.Statistics;
 
 namespace SnakeArena.Network.Contracts;
 
+// Сетевые контракты задают поля запросов и ответов для клиента и сервера.
 public sealed record CreateRoomRequest(string HostName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
 public sealed record JoinRoomRequest(string RoomCode, string ParticipantName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
 public sealed record RoomParticipantDto(string Name, string AlgorithmName, bool Ready);
@@ -17,5 +18,6 @@ public sealed record StartRoomRequest(string ParticipantId);
 public sealed record LeaveRoomRequest(string ParticipantId);
 public sealed record RematchRequest(string ParticipantId);
 public sealed record GameSnapshotMessage(GameSnapshot Snapshot);
+// Одно обновление объединяет состояние комнаты, снимок поля и доступный итог матча.
 public sealed record RoomUpdate(RoomStateDto Room, GameSnapshot? Snapshot, MatchResult? Result,
     string? StorageWarning = null);

@@ -9,6 +9,7 @@ public sealed partial class MainForm
     private string _historyFilter = "Все";
     private int _historyPage;
 
+    // Загружает результаты, применяет фильтр по режиму и разбивает список на страницы.
     private Control BuildHistory()
     {
         const int pageSize = 10;

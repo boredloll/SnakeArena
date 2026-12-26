@@ -2,6 +2,7 @@ using SnakeArena.Core.Algorithms;
 
 namespace SnakeArena.Core.Scripting;
 
+// Интерпретатор хранит позицию в программе и состояние циклов между ходами.
 public sealed class ScriptController : IAlgorithmController
 {
     private readonly ScriptProgram _program;
@@ -20,16 +21,19 @@ public sealed class ScriptController : IAlgorithmController
 
     public SnakeCommand Decide(AlgorithmView view)
     {
+        // Команда «вперёд(n)» занимает n тиков. Пока есть оставшиеся шаги, новые инструкции не читаются.
         if (_forwardRemaining > 0)
         {
             _forwardRemaining--;
             return SnakeCommand.MoveForward;
         }
         bool restarted = false;
+        // За один тик можно обработать до 100 инструкций. Тик заканчивается, когда стратегия возвращает команду движения.
         for (int guard = 0; guard < 100; guard++)
         {
             if (_instructionPointer >= _program.Instructions.Count)
             {
+                // После конца программы пробуем читать с начала. Повторный проход без движения завершится ошибкой.
                 if (restarted || _program.Instructions.Count == 0)
                     throw new ScriptExecutionException("Нет команды движения");
                 restarted = true;
@@ -64,6 +68,7 @@ public sealed class ScriptController : IAlgorithmController
                     _loops.Push((_instructionPointer, instruction.Argument));
                     _instructionPointer++;
                     continue;
+                // Возвращаемся к первой команде тела цикла, пока у текущего блока остались повторы.
                 case ScriptOperation.RepeatEnd:
                     if (_loops.Count == 0) { _instructionPointer++; continue; }
                     var loop = _loops.Pop();

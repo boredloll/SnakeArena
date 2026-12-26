@@ -62,6 +62,7 @@ internal sealed class ScoreCard : Control
     }
 }
 
+// Шкала показывает пройденные тики относительно лимита. При нулевом лимите шкала остаётся пустой.
 internal sealed class RoundProgress : Control
 {
     private int _limit, _tick;

@@ -13,6 +13,7 @@ public sealed class JsonMatchResultStore(string directory, Action<string>? onSki
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, result.Id.ToString("N") + ".json");
         if (File.Exists(path)) return;
+        // Записываем полный JSON во временный файл. Итоговый файл публикуется одним перемещением.
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
@@ -36,6 +37,7 @@ public sealed class JsonMatchResultStore(string directory, Action<string>? onSki
             .Select(Read).OfType<MatchResult>().OrderByDescending(r => r.FinishedAt).ToArray();
     }
 
+    // Перед показом записи проверяем список игроков и цвета. История пропускает повреждённые записи.
     private MatchResult? Read(string path)
     {
         try

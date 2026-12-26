@@ -29,14 +29,14 @@ internal sealed class Arcade : Panel
         using var fill = new SolidBrush(BackColor);
         g.FillRectangle(fill, ClientRectangle);
         var art = Artwork.Value;
-        // The apple sits at 40% of the art. Leave room for the title on narrow windows.
+        // Яблоко находится на отметке 40% по ширине изображения. В узком окне оставляем место для заголовка.
         int maxArtWidth = Math.Max(1, Math.Min(Width - 80, (Width - 436) * 5 / 3));
         int w = Math.Min(maxArtWidth, Math.Max(Height * 2, (int)(Width * .72)));
         int h = w * art.Height / art.Width;
         int x = Width - w;
         if (h < Height)
         {
-            // Centre-crop the sides on tall windows.
+            // В высоких окнах обрезаем изображение по бокам, сохраняя центр.
             int fullWidth = Height * art.Width / art.Height;
             x -= (fullWidth - w) / 2;
             w = fullWidth;

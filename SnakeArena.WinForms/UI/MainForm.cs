@@ -21,6 +21,7 @@ public sealed partial class MainForm : Form
     private GameEngine? _practice;
     private string? _practiceSource;
     private ScriptController? _practiceController;
+    // Тренировка и турнир используют разные движки. Активный экземпляр зависит от открытого раздела.
     private GameEngine? ActiveEngine => _section switch
     {
         "Тренировка" => _practice,
@@ -173,6 +174,7 @@ public sealed partial class MainForm : Form
         return panel;
     }
 
+    // При смене раздела переключаем экран и приостанавливаем локальную симуляцию.
     private void Navigate(string section, MatchResult? result = null)
     {
         if (_running) Pause();
@@ -453,6 +455,7 @@ public sealed partial class MainForm : Form
         _board?.Finish(result, () => Navigate("Результаты", result));
     }
 
+    // Создаём отдельную арену для проверки одного скрипта.
     private void InitializeTrainingPreview()
     {
         var settings = _settings.Copy();
@@ -488,6 +491,7 @@ public sealed partial class MainForm : Form
         UpdatePlayback();
     }
 
+    // Номер строки из парсера переводим в позицию текста, чтобы выделить ошибку в редакторе.
     private static void SelectDiagnostic(RichTextBox editor, ScriptDiagnostic diagnostic)
     {
         if (editor is ScriptEditor script) script.MarkLine(diagnostic.Line, error: true);
@@ -806,6 +810,7 @@ public sealed partial class MainForm : Form
         return page;
     }
 
+    // Подготавливаем участников, экземпляры стратегий и начальный снимок локального турнира.
     private void CreateMatch()
     {
         _selectedResult = null;
@@ -844,6 +849,7 @@ public sealed partial class MainForm : Form
         throw new InvalidOperationException("Неизвестный алгоритм участника.");
     }
 
+    // Для каждого участника создаём отдельный контроллер, чтобы позиции в скрипте и счётчики циклов не смешивались.
     private IAlgorithmController ControllerFor(string key)
     {
         var parsed = _scriptParser.Parse(SourceFor(key));
@@ -885,6 +891,7 @@ public sealed partial class MainForm : Form
         UpdatePlayback();
     }
 
+    // Шаг локального матча обновляет кадр и запись повтора. При финише сохраняем итог и останавливаем таймер.
     private void Advance()
     {
         if (ActiveEngine is null || ActiveEngine.IsFinished) return;

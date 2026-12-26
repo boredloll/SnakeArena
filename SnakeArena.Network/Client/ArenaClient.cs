@@ -7,6 +7,7 @@ using SnakeArena.Core.Statistics;
 
 namespace SnakeArena.Network.Client;
 
+// Действия игрока отправляются по HTTP. Состояние комнаты и поля приходит через WebSocket.
 public sealed class ArenaClient : IDisposable
 {
     private readonly HttpClient _http;
@@ -62,6 +63,7 @@ public sealed class ArenaClient : IDisposable
             Scheme = _baseUri.Scheme == "https" ? "wss" : "ws",
             Path = new Uri(_baseUri, $"rooms/{Uri.EscapeDataString(code)}/stream").AbsolutePath
         }.Uri;
+        // Ограничение времени применяется к открытию соединения. После подключения поток работает до отмены или конца матча.
         using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             handshake.CancelAfter(TimeSpan.FromSeconds(6));
@@ -70,6 +72,7 @@ public sealed class ArenaClient : IDisposable
         var buffer = new byte[8192];
         while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
         {
+            // Собираем все фрагменты сообщения в один JSON, ограничивая его размер.
             using var message = new MemoryStream();
             WebSocketReceiveResult part;
             do
@@ -97,6 +100,7 @@ public sealed class ArenaClient : IDisposable
     private async Task<T> PostAsync<T>(string path, object request, CancellationToken ct)
     {
         using var response = await _http.PostAsJsonAsync(path, request, Options, ct);
+        // При отказе сервера передаём его сообщение об ошибке в интерфейс.
         if (!response.IsSuccessStatusCode)
         {
             ErrorResponse? error = null;

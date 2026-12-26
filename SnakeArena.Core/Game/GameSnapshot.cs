@@ -11,6 +11,7 @@ public sealed record SnakeSnapshot(
     public int Length => Body.Count;
 }
 
+// Снимок содержит координаты объектов и состояние участников, необходимые для показа одного кадра.
 public sealed record GameSnapshot(
     int Width, int Height, int Tick, bool IsFinished,
     IReadOnlyList<GridPoint> Obstacles, IReadOnlyList<GridPoint> Food,

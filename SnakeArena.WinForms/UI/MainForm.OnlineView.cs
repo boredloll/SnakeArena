@@ -4,6 +4,7 @@ namespace SnakeArena.WinForms.UI;
 
 public sealed partial class MainForm
 {
+    // Выбирает экран подключения, лобби, матча или прерванной игры по состоянию сетевой сессии.
     private Control BuildOnlineGame()
     {
         if (_session is null) _onlineError = null;

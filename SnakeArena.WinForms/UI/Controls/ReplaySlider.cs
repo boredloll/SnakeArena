@@ -24,6 +24,7 @@ internal sealed class ReplaySlider : Control
         Invalidate();
     }
 
+    // Положение указателя на шкале преобразуется в индекс сохранённого кадра.
     private void SeekTo(int x)
     {
         double ratio = (x - PaddingX) / (double)Math.Max(1, Width - 2 * PaddingX);

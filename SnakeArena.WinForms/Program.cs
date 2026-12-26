@@ -5,6 +5,7 @@ namespace SnakeArena.WinForms;
 internal static class Program
 {
     [STAThread]
+    // Вход в приложение Windows Forms и выбор начального экрана по аргументам запуска.
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();

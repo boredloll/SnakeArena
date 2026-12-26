@@ -3,7 +3,7 @@ using SnakeArena.Core.Models;
 
 namespace SnakeArena.Core.Scripting;
 
-// A disjunction of conjunctions. Conditions inspect the same pre-move snapshot.
+// «И» связывает проверки внутри группы. «Или» разделяет группы. Все проверки используют снимок до движения.
 internal sealed class ScriptCondition
 {
     private readonly List<List<Test>> _groups = [[]];
@@ -12,6 +12,7 @@ internal sealed class ScriptCondition
         public bool Evaluate(AlgorithmView view)
         {
             if (Kind == "встреча") return view.HeadOn != Negate;
+            // Преобразуем «слева» и «справа» в направления относительно головы.
             var direction = Side switch
             {
                 "слева" => view.Direction.TurnLeft(),

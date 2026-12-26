@@ -5,6 +5,7 @@ namespace SnakeArena.WinForms.UI;
 
 public sealed partial class MainForm
 {
+    // Черновик хранит редактируемое имя и текст до сохранения алгоритма.
     private sealed class Draft(string name, string source)
     {
         public readonly string Original = source;
@@ -20,6 +21,7 @@ public sealed partial class MainForm
         if (_match?.Tick == 0) _match = null;
     }
 
+    // Ставим выбранный алгоритм в первый слот и открываем настройки нового турнира.
     private void AssignToTournament(string key)
     {
         _playerChoices[0] = key;

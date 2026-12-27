@@ -16,6 +16,7 @@ public sealed class SnakeState
         _body = [start];
     }
 
+    internal SnakeLook? Look { get; init; }
     public Guid Id { get; }
     public string Name { get; }
     public string ColorHex { get; }

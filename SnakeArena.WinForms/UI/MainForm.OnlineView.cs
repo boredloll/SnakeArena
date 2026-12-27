@@ -94,9 +94,10 @@ public sealed partial class MainForm
         code.MaxLength = 12;
         code.PlaceholderText = "6 цифр";
         var join = new StyledButton("Войти") { Bounds = new Rectangle(236, 361, 146, 42) };
-        var status = Label("", 10, FontStyle.Regular, Theme.Danger, 424, 22, 360);
-        status.Height = 88;
-        card.Controls.AddRange([join, status]);
+        var spectate = new StyledButton("Войти зрителем") { Bounds = new Rectangle(22, 415, 360, 42) };
+        var status = Label("", 10, FontStyle.Regular, Theme.Danger, 467, 22, 360);
+        status.Height = 52;
+        card.Controls.AddRange([join, spectate, status]);
         void ClearError() { _onlineError = null; status.Text = ""; }
         address.TextChanged += (_, _) => { _customServer = address.Text; ClearError(); };
         internet.Click += (_, _) => { _useLocalServer = false; ShowServer(); ClearError(); };
@@ -121,7 +122,7 @@ public sealed partial class MainForm
         };
 
         var header = new Panel { Dock = DockStyle.Top, Height = 110 };
-        header.Controls.Add(Label("Алгоритм змейки", 15, FontStyle.Bold, Theme.Text, 0, 0, 340));
+        header.Controls.Add(Label("Алгоритм змейки", 15, FontStyle.Bold, Theme.Text, 0, 0, 226));
         var choices = new ArenaCombo { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Алгоритм",
             BackColor = Theme.SurfaceAlt, ForeColor = Theme.Text };
         StyleDropDown(choices);
@@ -143,6 +144,14 @@ public sealed partial class MainForm
             }
         }
         var script = OnlineEditor(_onlineDraft);
+        var blocks = BlockEditor.ShowInMenu ? BlockEditor.ButtonFor(script) : null;
+        if (blocks != null)
+        {
+            blocks.SetBounds(Math.Max(0, header.Width - 104), 0, 104, 36);
+            header.Controls.Add(blocks);
+            blocks.BringToFront();
+            header.Resize += (_, _) => blocks.Left = Math.Max(0, header.Width - blocks.Width);
+        }
         var frame = InputFrame(script, 14);
         frame.Dock = DockStyle.Fill;
         editor.Controls.AddRange([frame, header]);
@@ -182,12 +191,14 @@ public sealed partial class MainForm
         }
         create.Click += async (_, _) => await Connect(true);
         join.Click += async (_, _) => await Connect(false);
+        spectate.Click += async (_, _) => await RoomAction(SpectateRoom);
         return () =>
         {
+            if (blocks != null) blocks.Enabled = !_busyOnline;
             address.ReadOnly = name.ReadOnly = code.ReadOnly = script.ReadOnly = _busyOnline;
             internet.Enabled = !_busyOnline && _defaultServer != LocalServer;
             local.Enabled = !_busyOnline;
-            choices.Enabled = create.Enabled = join.Enabled = changeServer.Enabled = !_busyOnline;
+            choices.Enabled = create.Enabled = join.Enabled = spectate.Enabled = changeServer.Enabled = !_busyOnline;
             status.ForeColor = _onlineError != null ? Theme.Danger : Theme.Muted;
             status.Text = _onlineError ?? (_busyOnline ? "Подключение…" : "");
         };

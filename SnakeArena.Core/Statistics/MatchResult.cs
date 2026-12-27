@@ -5,7 +5,7 @@ namespace SnakeArena.Core.Statistics;
 public sealed record PlayerResult(
     int Place, string Name, string ColorHex, string AlgorithmName,
     int Score, int Length, int TicksSurvived, int FoodEaten,
-    int BonusesCollected, bool Survived, string EliminationReason);
+    int BonusesCollected, bool Survived, string EliminationReason, SnakeLook? Look = null);
 
 public sealed record MatchResult(
     Guid Id, DateTimeOffset FinishedAt, string Mode, string? RoomCode,
@@ -32,7 +32,7 @@ public sealed record MatchResult(
             var s = ordered[i];
             int place = i > 0 && Rank(s) == Rank(ordered[i - 1]) ? players[i - 1].Place : i + 1;
             players[i] = new PlayerResult(place, s.Name, s.ColorHex, s.AlgorithmName,
-                s.Score, s.Length, s.TicksSurvived, s.FoodEaten, s.BonusesCollected, s.IsActive, s.EliminationReason);
+                s.Score, s.Length, s.TicksSurvived, s.FoodEaten, s.BonusesCollected, s.IsActive, s.EliminationReason, s.Look);
         }
         return new(Guid.NewGuid(), DateTimeOffset.UtcNow, mode, roomCode,
             snapshot.Width, snapshot.Height, snapshot.Tick, players);

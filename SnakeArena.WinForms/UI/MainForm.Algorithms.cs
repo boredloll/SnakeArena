@@ -58,18 +58,21 @@ public sealed partial class MainForm
         var page = Page("Алгоритмы");
         var column = PageBody(page);
         var names = _scriptStorage.ListNames();
-        var header = new CardPanel { Height = 66 };
-        header.Controls.Add(Label($"Мои алгоритмы   ·   {names.Count}", 15, FontStyle.Bold, Theme.Text, 18, 20, 430));
+        var header = new CardPanel { Height = 68, Padding = new Padding(20, 12, 20, 12) };
+        var heading = Label($"Мои алгоритмы   ·   {names.Count}", 15, FontStyle.Bold, Theme.Text, 0, 0, 0);
+        heading.Dock = DockStyle.Fill;
+        heading.TextAlign = ContentAlignment.MiddleLeft;
+        heading.Padding = new Padding(0, 0, 16, 0);
+        header.Controls.Add(heading);
         var create = new StyledButton(_drafts.ContainsKey("") ? "Продолжить черновик" : "Создать алгоритм", true)
-            { Size = new Size(212, 44) };
-        header.Resize += (_, _) => create.Location = new Point(header.Width - 232, 11);
+            { Dock = DockStyle.Right, Width = 212 };
         create.Click += (_, _) => OpenEditor("");
         header.Controls.Add(create);
         column.Controls.Add(header);
 
         void AddStrategy(string key, string name, BuiltInScript? item = null)
         {
-            var row = new CardPanel { Height = 76 };
+            var row = new CardPanel { Height = 80, Padding = new Padding(20, 12, 20, 12) };
             string description = item?.Description ?? "Мой алгоритм";
             try
             {
@@ -78,19 +81,19 @@ public sealed partial class MainForm
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { description = "Файл алгоритма недоступен"; }
             if (_drafts.ContainsKey(key)) description = "Есть черновик";
-            var title = Label(name, 12, FontStyle.Bold, Theme.Text, 11, 20, 320);
-            var status = Label(description, 9, FontStyle.Regular, Theme.Muted, 36, 20, 250);
-            status.Height = 36;
-            var edit = new StyledButton("Изменить") { Size = new Size(132, 42) };
-            var train = new StyledButton("Тренировка") { Size = new Size(128, 42) };
-            var use = new StyledButton("В турнир") { Size = new Size(128, 42) };
-            row.Resize += (_, _) =>
-            {
-                use.Location = new Point(row.Width - 148, 17);
-                train.Location = new Point(use.Left - 140, 17);
-                edit.Location = new Point(train.Left - 144, 17);
-                title.Width = status.Width = Math.Max(1, edit.Left - 34);
-            };
+            var details = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 16, 0) };
+            var title = Label(name, 12, FontStyle.Bold, Theme.Text, 0, 0, 0);
+            title.Dock = DockStyle.Top;
+            var status = Label(description, 9, FontStyle.Regular, Theme.Muted, 0, 0, 0);
+            status.Dock = DockStyle.Fill;
+            details.Controls.AddRange([status, title]);
+            var edit = new StyledButton("Изменить");
+            var train = new StyledButton("Тренировка");
+            var use = new StyledButton("В турнир");
+            var actions = ButtonRow(edit, train, use);
+            actions.Dock = DockStyle.Right;
+            actions.Width = 404;
+            actions.Padding = new Padding(0, 7, 0, 7);
             edit.Click += (_, _) => SafeAction(() => OpenEditor(key));
             train.Click += (_, _) => SafeAction(() =>
             {
@@ -104,7 +107,7 @@ public sealed partial class MainForm
                 _ = ControllerFor(key);
                 AssignToTournament(key);
             });
-            row.Controls.AddRange([title, status, edit, train, use]);
+            row.Controls.AddRange([details, actions]);
             column.Controls.Add(row);
         }
 
@@ -156,7 +159,7 @@ public sealed partial class MainForm
         StyledButton? helpButton = null;
         if (builtIn != null)
         {
-            var restore = new StyledButton("Вернуть оригинал") { Dock = DockStyle.Top, Height = 36 };
+            var restore = new StyledButton("Вернуть оригинал") { Dock = DockStyle.Bottom, Height = 38 };
             restore.Click += (_, _) =>
             {
                 code.SelectAll();
@@ -179,6 +182,8 @@ public sealed partial class MainForm
         foreach (var (command, hint) in new[]
         {
             ("вперед(3) · влево · вправо", "От 1 до 1000 шагов прямо. Поворот включает шаг."),
+            ("собирать · расти", "Один шаг к выгодной награде или к еде для роста."),
+            ("маневрировать", "Один шаг в сторону простора с учётом ходов соперников."),
             ("если еда слева то", "Условие выбирает ветку. Движение задайте на следующей строке."),
             ("иначе · конец", "«Иначе» задаёт запасной вариант. Закройте каждый блок словом «конец»."),
             ("спереди · слева · справа", "Направление отсчитывается от головы змейки."),
@@ -193,11 +198,12 @@ public sealed partial class MainForm
             ("Без команды движения", "Если весь скрипт пропустил ход, змейка выбывает. Укажите запасной ход.")
         })
         {
-            var entry = new Panel { Height = 68 };
-            entry.Controls.Add(Label(command, 10, FontStyle.Bold, Theme.Accent, 0, 0, 238));
-            var note = Label(hint, 9, FontStyle.Regular, Theme.Muted, 24, 0, 238);
-            note.Height = 44;
-            entry.Controls.Add(note);
+            var entry = new Panel { Height = 72 };
+            var commandLabel = Label(command, 10, FontStyle.Bold, Theme.Accent, 0, 0, 0);
+            commandLabel.Dock = DockStyle.Top;
+            var note = Label(hint, 9, FontStyle.Regular, Theme.Muted, 0, 0, 0);
+            note.Dock = DockStyle.Fill;
+            entry.Controls.AddRange([note, commandLabel]);
             guide.Controls.Add(entry);
         }
         layout.Controls.Add(help, 1, 0);
@@ -251,7 +257,9 @@ public sealed partial class MainForm
         save.Click += (_, _) => Save(false);
         tournament.Click += (_, _) => Save(true);
         back.Click += (_, _) => Navigate("Алгоритмы");
-        var actions = ButtonRow(back, check, save);
+        var actions = BlockEditor.ShowInMenu
+            ? ButtonRow(back, BlockEditor.ButtonFor(code), check, save)
+            : ButtonRow(back, check, save);
         actions.Margin = card.Margin;
         layout.Controls.Add(actions, 0, 1);
         layout.Controls.Add(ButtonRow(tournament), 1, 1);

@@ -4,9 +4,9 @@ using SnakeArena.Core.Statistics;
 namespace SnakeArena.Network.Contracts;
 
 // Сетевые контракты задают поля запросов и ответов для клиента и сервера.
-public sealed record CreateRoomRequest(string HostName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
-public sealed record JoinRoomRequest(string RoomCode, string ParticipantName, string AlgorithmName, string ScriptSource, bool TrackPresence = false);
-public sealed record RoomParticipantDto(string Name, string AlgorithmName, bool Ready);
+public sealed record CreateRoomRequest(string HostName, string AlgorithmName, string ScriptSource, bool TrackPresence = false, SnakeLook? Look = null);
+public sealed record JoinRoomRequest(string RoomCode, string ParticipantName, string AlgorithmName, string ScriptSource, bool TrackPresence = false, SnakeLook? Look = null);
+public sealed record RoomParticipantDto(string Name, string AlgorithmName, bool Ready, SnakeLook? Look = null);
 public sealed record MatchRules(int Width = 30, int Height = 22, int MaxTicks = 600, int TickMilliseconds = 160,
     int Capacity = 4);
 public sealed record ConfigureRoomRequest(string ParticipantId, MatchRules Rules);

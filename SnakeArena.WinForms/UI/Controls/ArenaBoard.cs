@@ -90,7 +90,11 @@ internal sealed partial class ArenaBoard : Control
                 var body = Theme.Mix(color, Theme.Ink, .12f + .38f * i / snake.Length);
                 Tile(p, body, .6f, (prev.X - p.X) / 2f, (prev.Y - p.Y) / 2f);
                 Tile(p, body, .86f);
-                Tile(p, Color.FromArgb(72, Color.White), .25f, -.17f, -.17f);
+                if (snake.Look?.Pattern == 1 && i % 2 == 1)
+                    Tile(p, Theme.Mix(color, Color.White, .5f), .66f);
+                else if (snake.Look?.Pattern == 2)
+                    Tile(p, Theme.Ink, .41f);
+                else Tile(p, Color.FromArgb(72, Color.White), .25f, -.17f, -.17f);
             }
             var head = snake.Body[0];
             int x = left + head.X * cell, y = top + head.Y * cell;
@@ -100,6 +104,8 @@ internal sealed partial class ArenaBoard : Control
             g.FillRectangle(brush, x, y + corner, cell, cell - 2 * corner);
             brush.Color = Theme.Mix(color, Theme.Ink, .28f);
             g.FillRectangle(brush, x + corner, y + cell - Math.Max(1, cell / 10), cell - 2 * corner, Math.Max(1, cell / 10));
+            if (snake.Look?.Pattern == 1) Tile(head, Color.White, .24f);
+            if (snake.Look?.Pattern == 2) Tile(head, Theme.Ink, .28f);
             var (dx, dy) = snake.Direction switch
             {
                 Direction.Left => (-1, 0), Direction.Right => (1, 0),

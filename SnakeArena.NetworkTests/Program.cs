@@ -87,7 +87,7 @@ foreach (bool drop in new[] { false, true })
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     using var lost = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
     if (drop && args.Contains("--lobby-only")) await Task.Delay(2000);
-    var ownerSeat = await first.CreateAsync("Ведущий", "вперед(30)");
+    var ownerSeat = await first.CreateAsync("Ведущий", "вперед(30)\nсобирать\nрасти\nманеврировать");
     string room = ownerSeat.Room.Code;
     var visitor = await second.JoinAsync(room, "Гость", "вперед(30)");
     RoomUpdate? last = null;
@@ -162,14 +162,30 @@ using (var duel = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
     await first.ReadyAsync(room, left.ParticipantId, true);
     await second.ReadyAsync(room, right.ParticipantId, true);
     await first.StartAsync(room, left.ParticipantId);
-    await Task.WhenAll(leftStream, rightStream);
+    // Зритель подключается к заполненной комнате после старта и получает тот же итог.
+    using var viewer = new ArenaClient(address);
+    var liveRoom = await viewer.GetRoomAsync(room, duel.Token);
+    Check(liveRoom.Started && liveRoom.Participants.Count == 2, "Spectator changed the roster");
+    RoomUpdate? spectatorFrame = null;
+    bool sawLiveBoard = false;
+    var viewerStream = viewer.WatchAsync(room, update =>
+    {
+        spectatorFrame = update;
+        if (update.Snapshot is { IsFinished: false, Tick: > 0 }) sawLiveBoard = true;
+    }, duel.Token);
+    await Task.WhenAll(leftStream, rightStream, viewerStream);
+    Check(sawLiveBoard && spectatorFrame?.Result?.Id == leftFrame?.Result?.Id &&
+        spectatorFrame?.Result?.Players.Count == 2, "Spectator missed live play or final result");
+    Console.WriteLine("PASS spectator joined a full running match and received the final result");
     Check(leftFrame?.Result is { Ticks: 10 } result && rightFrame?.Result?.Id == result.Id &&
         result.Players.Any(p => p.EliminationReason.StartsWith("Лобовое столкновение")),
         "Clients disagreed on the head-on collision");
     Console.WriteLine("PASS server resolved a head-on collision at tick 10 for both clients");
 }
 using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(55));
-var host = await first.CreateAsync("Игрок 1", "вперед(30)", algorithm: "Прямая");
+var chosenLook = new SnakeArena.Core.Game.SnakeLook(5, 2, 6, 1);
+var host = await first.CreateAsync("Игрок 1", "вперед(30)", algorithm: "Прямая", look: chosenLook);
+Check(host.Room.Participants.Single().Look == chosenLook, "Missing appearance in lobby");
 code = host.Room.Code;
 await ExpectRejection(() => second.JoinAsync(code, "игрок 1", "влево"), "занято");
 await ExpectRejection(() => second.JoinAsync(code, "Б", "ошибка"), "Строка 1");
@@ -183,6 +199,7 @@ await ExpectRejection(() => first.StartAsync(code, host.ParticipantId), "пот�
 var hostWatch = await Listen(first, host, duration.Token);
 var guestWatch = await Listen(second, guest, duration.Token);
 var started = await first.StartAsync(code, host.ParticipantId);
+Check(started.Participants[0].Look == chosenLook, "Start lost appearance");
 Check(started.Started, "Матч не запущен.");
 await ExpectRejection(() => second.JoinAsync(code, "В", "вправо"), "уже начался");
 
@@ -216,7 +233,7 @@ Check(ids[0] == ids[1], "Клиенты получили разные резул
 await Task.WhenAll(hostWatch, guestWatch);
 var history = await second.ListResultsAsync();
 if (!failStorage)
-    Check(history.Single(r => r.Id == ids[0]).Players.Any(p => p.AlgorithmName == "Прямая"), "Не сохранено название стратегии.");
+    Check(history.Single(r => r.Id == ids[0]).Players.Any(p => p.AlgorithmName == "Прямая" && p.Look == chosenLook), "Не сохранена стратегия или оформление.");
 else
     Check(!history.Any(r => r.Id == ids[0]), "Ожидалась ошибка записи.");
 
@@ -224,6 +241,7 @@ var rematch = await second.RematchAsync(code, guest.ParticipantId);
 var sameRequest = await second.RematchAsync(code, guest.ParticipantId);
 Check(sameRequest.ParticipantId == rematch.ParticipantId, "Duplicate rematch request took two slots");
 var next = await first.RematchAsync(code, host.ParticipantId);
+Check(next.Room.Participants.Single(p => p.Name == "Игрок 1").Look == chosenLook, "Rematch lost appearance");
 Check(next.Room.Code == rematch.Room.Code && code != next.Room.Code &&
     next.Room.Participants.Count == 2 && next.Room.Participants.All(p => !p.Ready), "Wrong rematch lobby");
 Check(await Observe(first, code) == ids[0], "Rematch lost previous result");

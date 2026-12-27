@@ -111,6 +111,7 @@ internal static class Program
         {
             foreach (var b in Views().OfType<StyledButton>())
             {
+                if (b.Text == "Блоки") layoutIssues.Add($"{name}: block editor is exposed");
                 if (!paint.CoversBuffer(b)) stalePixels.Add(b.Text);
                 foreach (Control sibling in b.Parent!.Controls)
                     if (sibling != b && sibling.Visible && sibling is StyledButton or Label or TextBox &&
@@ -144,9 +145,62 @@ internal static class Program
                 Thread.Sleep(10);
             }
         }
+        var appearanceButton = Button("Оформление");
+        Check(appearanceButton.Width < Button("Главная").Width && appearanceButton.Height < Button("Главная").Height &&
+            appearanceButton.Parent is not FlowLayoutPanel, "Compact appearance button outside navigation list");
+        string[] nested = ["повторить(2)", "если еда слева то", "влево", "иначе", "вперед(1)", "конец", "конец"];
+        Check(BlockEditor.SpanAt(nested, 0) == 7 && BlockEditor.SpanAt(nested, 1) == 5,
+            "Nested blocks move with their closing commands");
+        using (var cards = new BlockEditor(string.Join("\n", nested)))
+        {
+            Check(cards.Source.ReplaceLineEndings("\n") == string.Join("\n", nested), "Block import preserves source");
+            cards.StartPosition = FormStartPosition.Manual;
+            cards.Location = new Point(-10000, -10000);
+            cards.ShowInTaskbar = false;
+            cards.Show(form);
+            void Press(string label) => Children(cards).OfType<Button>().Single(b => b.Text == label).PerformClick();
+            Press("Очистить");
+            Press("Повторить N раз");
+            Press("Вперёд на");
+            Press("Вправо");
+            Check(cards.Source.ReplaceLineEndings("\n") == "повторить(3)\n    вперед(3)\n    вправо\nконец" &&
+                new SnakeArena.Core.Scripting.ScriptParser().Parse(cards.Source).Program != null, "Blocks produce valid .snake code");
+            Press("Отменить шаг");
+            Check(!cards.Source.Contains("вправо"), "Undo one block");
+            Press("Очистить");
+            Press("Собирать");
+            Press("Расти");
+            Press("Маневрировать");
+            Check(cards.Source.ReplaceLineEndings("\n") == "собирать\nрасти\nманеврировать" &&
+                new SnakeArena.Core.Scripting.ScriptParser().Parse(cards.Source).Program != null, "Planner blocks");
+            cards.Close();
+        }
+        var testPath = Path.Combine(data.FullName, "profile-test.json");
+        var appearance = new SnakeArena.WinForms.UI.Appearance { ThemeIndex = 2 };
+        appearance.Looks[1] = new(3, 2, 5, 1);
+        appearance.Save(testPath);
+        var restoredProfile = SnakeArena.WinForms.UI.Appearance.Read(testPath);
+        Check(restoredProfile.ThemeIndex == 2 && restoredProfile.Looks[1] == appearance.Looks[1] &&
+            restoredProfile.Looks[0] != restoredProfile.Looks[1], "Separate persistent profiles");
+        File.WriteAllText(testPath, "{");
+        Check(SnakeArena.WinForms.UI.Appearance.Read(testPath).ThemeIndex == 0, "Broken file uses defaults");
         Capture("home");
         form.Size = form.MinimumSize;
         Capture("home-small");
+        Click("Оформление");
+        Check(appearanceButton.Selected && Views().OfType<ComboBox>().Count() == 6,
+            "Appearance opens inside main navigation");
+        Capture("appearance-small");
+        ComboBox ThemePicker() => Views().OfType<ComboBox>().Single(c => c.AccessibleName == "Тема интерфейса");
+        ThemePicker().SelectedIndex = 1;
+        Click("Применить");
+        Views().OfType<TextBox>().Single().Text = "Черновик";
+        Click("Отменить изменения");
+        Check(ThemePicker().SelectedIndex == 1 && Views().OfType<TextBox>().Single().Text == "",
+            "Cancel restores applied appearance");
+        ThemePicker().SelectedIndex = 0;
+        Click("Применить");
+        Click("Главная");
         Click("Играть по сети");
         Check(Has("Создать комнату") && Views().OfType<ScriptEditor>().Single().Text.Contains("если"),
             "Home opens online setup with a built-in strategy");
@@ -323,6 +377,21 @@ internal static class Program
             Click("Создать комнату");
             WaitFor(() => Has("Готов") && Button("Готов").Enabled, "Create room");
             string code = RoomCode(form);
+            var spectatorData = Path.Combine(data.FullName, "Spectator");
+            using var viewer = new MainForm(spectatorData, args[1])
+            {
+                ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+                Location = new Point(-10000, -10000)
+            };
+            viewer.Show();
+            void ViewerClick(string caption) => Children(viewer).OfType<StyledButton>().Single(b => b.Text == caption).PerformClick();
+            ViewerClick("Играть по сети");
+            Field(viewer, "PlayerName").Clear();
+            Field(viewer, "RoomCode").Text = code;
+            ViewerClick("Войти зрителем");
+            WaitFor(() => Children(viewer).Any(c => c.Text.Contains("Вы зритель")), "Spectator in lobby");
+            Check(!Children(viewer).OfType<StyledButton>().Any(b => b.Text is "Готов" or "Начать матч" or "Настройки матча"),
+                "Spectator has no player controls");
             Check(code.Length == 6 && !Button("Начать матч").Enabled, "Host cannot launch alone");
             Check(Views().OfType<ScriptEditor>().Single().ReadOnly, "Strategy locked in the lobby");
             Field(guest, "RoomCode").Text = code + "9";
@@ -380,11 +449,21 @@ internal static class Program
             WaitFor(() => Button("Начать матч").Enabled, "Ready again");
             Click("Начать матч");
             WaitFor(() => Views().OfType<ScoreCard>().Count() == 2, "Live scoreboard");
+            WaitFor(() => Children(viewer).OfType<ScoreCard>().Count() == 2, "Spectator receives live board");
+            ViewerClick("Отключиться");
+            Field(viewer, "RoomCode").Text = code;
+            ViewerClick("Войти зрителем");
+            WaitFor(() => Children(viewer).OfType<ScoreCard>().Count() == 2, "Spectator rejoins running game");
             Check(Has("Алексей") && Has("Мария") && !Has("Снять готовность"), "Both players appear during live match");
             WaitFor(() => Views().Any(c => c.Text.Contains("ход ") && int.TryParse(c.Text.Split("ход ").Last().Split(' ')[0], out int tick) && tick >= 3), "Live advance");
             Capture("live");
             Click("Главная");
             WaitFor(() => Children(guest).Any(c => c.Text == "Ещё раунд"), "Remote finish");
+            WaitFor(() => Children(viewer).Any(c => c.Text.Contains("матч завершён")), "Spectator sees finish");
+            Check(!Children(viewer).Any(c => c.Text == "Ещё раунд") &&
+                new JsonMatchResultStore(Path.Combine(spectatorData, "Results")).List().Count == 0,
+                "Spectator has no rematch and no saved result");
+            viewer.Close();
             form.Size = new Size(1320, 820);
             Click("Сетевая игра");
             WaitFor(() => Has("Ещё раунд") && Views().OfType<StyledButton>().Any(b => b.Text == "Результаты"), "Local finish");
@@ -424,6 +503,24 @@ internal static class Program
             WaitFor(() => Views().Any(c => c.Text == "Создать комнату"), "Leave empty lobby");
         }
         Click("Алгоритмы");
+        form.Size = form.MinimumSize;
+        Capture("library-small");
+        var edits = Views().OfType<StyledButton>().Where(b => b.Text == "Изменить").ToArray();
+        Check(edits.Length > 0 && edits.All(edit =>
+        {
+            var row = edit.Parent!.Parent!;
+            var labels = Children(row).OfType<Label>().ToArray();
+            int left = edit.PointToScreen(Point.Empty).X;
+            return labels.Length == 2 && labels.All(label => label.Width > 0 &&
+                label.RectangleToScreen(label.ClientRectangle).Right + 12 <= left);
+        }), "Algorithm names and descriptions leave space for actions");
+        edits[0].PerformClick();
+        Click("Проверить");
+        Capture("builtin-small");
+        var restore = Button("Вернуть оригинал");
+        var guide = Views().OfType<VerticalStackPanel>().Single();
+        Check(guide.Bottom <= restore.Top && guide.Parent == restore.Parent, "Reference scrolls above restore button");
+        Click("Библиотека");
         form.Size = new Size(1320, 820);
         Capture("library");
         Click("Создать алгоритм");

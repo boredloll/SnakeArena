@@ -6,15 +6,17 @@ namespace SnakeArena.WinForms.UI;
 public sealed partial class MainForm
 {
     // Соединение живёт дольше страницы. При смене раздела обновляется только модель комнаты.
-    private sealed class OnlineSession(ArenaClient client, RoomJoinedDto joined, string name) : IDisposable
+    private sealed class OnlineSession(ArenaClient client, RoomStateDto room, string? participantId, string? name) : IDisposable
     {
         public ArenaClient Client { get; } = client;
-        public string Id { get; } = joined.ParticipantId;
-        public string Code { get; } = joined.Room.Code;
+        public string? ParticipantId { get; } = participantId;
+        public bool IsSpectator => ParticipantId == null;
+        public string Id => ParticipantId ?? throw new InvalidOperationException("Действие доступно только игроку.");
+        public string Code { get; } = room.Code;
         public CancellationTokenSource Watch { get; } = new();
-        public RoomUpdate Update { get; set; } = new(joined.Room, null, null);
+        public RoomUpdate Update { get; set; } = new(room, null, null);
         public RoomParticipantDto? Me => Update.Room.Participants.FirstOrDefault(p => p.Name == name);
-        public bool IsHost => Update.Room.Participants.FirstOrDefault()?.Name == name;
+        public bool IsHost => !IsSpectator && Update.Room.Participants.FirstOrDefault()?.Name == name;
         public string? Reconnecting { get; set; }
         public bool Disconnected { get; set; }
 
@@ -68,7 +70,7 @@ public sealed partial class MainForm
         base.OnFormClosing(e);
         if (e.Cancel || e.CloseReason != CloseReason.UserClosing) return;
         if (_leavingOnClose) { e.Cancel = true; return; }
-        if (_session is not { Update.Room.Finished: false } s) return;
+        if (_session is not { IsSpectator: false, Update.Room.Finished: false } s) return;
         e.Cancel = true;
         _leavingOnClose = true;
         Enabled = false;
@@ -110,7 +112,7 @@ public sealed partial class MainForm
                     if (token.IsCancellationRequested || IsDisposed || update.Room.Revision < session.Update.Room.Revision) return;
                     session.Reconnecting = null;
                     session.Update = update;
-                    if (update.Result is { } result)
+                    if (!session.IsSpectator && update.Result is { } result)
                     {
                         _currentResult = result;
                         try { _results.Save(result); }
@@ -118,7 +120,7 @@ public sealed partial class MainForm
                         { _onlineError = "Не удалось записать локальный результат."; }
                     }
                     _renderOnline?.Invoke();
-                }, token, session.Id);
+                }, token, session.ParticipantId);
                 if (token.IsCancellationRequested || session.Update.Result != null || session.Update.Room.Interruption != null) return;
             }
             catch (Exception) when (token.IsCancellationRequested) { return; }
@@ -165,10 +167,31 @@ public sealed partial class MainForm
         }
     }
 
+    private void ValidateRoomCode()
+    {
+        if (_joinCode.Length != 6 || !_joinCode.All(char.IsAsciiDigit))
+            throw new ArgumentException("Введите шестизначный код комнаты.");
+    }
+
+    private async Task SpectateRoom()
+    {
+        ValidateRoomCode();
+        var client = new ArenaClient(OnlineAddress);
+        try
+        {
+            // Зритель только читает комнату и подписывается на кадры без регистрации игрока.
+            var room = await client.GetRoomAsync(_joinCode);
+            if (room.Finished) throw new InvalidOperationException("Матч уже завершён.");
+            if (IsDisposed || Disposing) { client.Dispose(); return; }
+            _session = new OnlineSession(client, room, null, null);
+            _ = WatchRoom(_session);
+        }
+        catch { client.Dispose(); throw; }
+    }
+
     private async Task EnterRoom(bool create, OnlineSession? previous = null)
     {
-        if (!create && (_joinCode.Length != 6 || !_joinCode.All(char.IsAsciiDigit)))
-            throw new ArgumentException("Введите шестизначный код комнаты.");
+        if (!create) ValidateRoomCode();
         if (string.IsNullOrWhiteSpace(_onlineName)) throw new ArgumentException("Укажите имя игрока.");
         if (_scriptParser.Parse(_onlineDraft).Diagnostics.FirstOrDefault() is { } error)
             throw new ArgumentException(error.ToString());
@@ -177,8 +200,8 @@ public sealed partial class MainForm
         try
         {
             var joined = previous != null ? await client.RematchAsync(previous.Code, previous.Id)
-                : create ? await client.CreateAsync(_onlineName, _onlineDraft, algorithm: algorithm)
-                : await client.JoinAsync(_joinCode, _onlineName, _onlineDraft, algorithm: algorithm);
+                : create ? await client.CreateAsync(_onlineName, _onlineDraft, algorithm: algorithm, look: _appearance.Looks[4])
+                : await client.JoinAsync(_joinCode, _onlineName, _onlineDraft, algorithm: algorithm, look: _appearance.Looks[4]);
             if (IsDisposed || Disposing)
             {
                 try { await client.LeaveAsync(joined.Room.Code, joined.ParticipantId); }
@@ -187,7 +210,7 @@ public sealed partial class MainForm
             }
             previous?.Dispose();
             _joinCode = joined.Room.Code;
-            _session = new OnlineSession(client, joined, _onlineName.Trim());
+            _session = new OnlineSession(client, joined.Room, joined.ParticipantId, _onlineName.Trim());
             _ = WatchRoom(_session);
         }
         catch { client.Dispose(); throw; }
@@ -204,7 +227,7 @@ public sealed partial class MainForm
     {
         try
         {
-            if (!session.Update.Room.Finished)
+            if (!session.IsSpectator && !session.Update.Room.Finished)
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 try { await session.Client.LeaveAsync(session.Code, session.Id, limit.Token); }

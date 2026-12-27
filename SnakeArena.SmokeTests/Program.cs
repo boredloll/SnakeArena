@@ -11,6 +11,18 @@ static void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 
+var skin = new SnakeLook(2, 1, 3, 2);
+Check(new SnakeLook(-4, 77, 999, -1).Safe() == new SnakeLook(), "Invalid cosmetic IDs must fall back.");
+var styled = new GameEngine(new ArenaSettings { ParticipantCount = 1, MaxTicks = 50 },
+    [new Participant("Styled", "#FFFFFF", new CarefulController(), skin)]);
+var styledFrame = styled.Snapshot();
+Check(styledFrame.Snakes[0].Look == skin && styledFrame.Snakes[0].ColorHex == SnakeLook.Palette[2],
+    "Style lost from snapshot.");
+var styledResult = MatchResult.FromSnapshot(styledFrame with { IsFinished = true }, "Test");
+var encodedStyle = System.Text.Json.JsonSerializer.Serialize(styledResult);
+Check(System.Text.Json.JsonSerializer.Deserialize<MatchResult>(encodedStyle)!.Players.Single().Look == skin,
+    "Style lost from history.");
+
 var settings = new ArenaSettings { Width = 16, Height = 12, ParticipantCount = 2, MaxTicks = 50 };
 var players = new[]
 {
@@ -182,6 +194,26 @@ foreach (var (kind, points) in new[] { ("еда", 10), ("бонус", 25) })
     Check(collected, $"Failed to detect {kind}.");
 }
 Console.WriteLine("Script branches, distance, loops, explicit movement and sensors passed.");
+
+Direction FirstMove(string command, List<GridPoint> obstacles, GridPoint bonus)
+{
+    var arena = new ArenaSettings
+    {
+        ParticipantCount = 1, Obstacles = obstacles, Bonuses = [bonus],
+        Food = [new(2, 1), new(10, 10), new(12, 10)]
+    };
+    var bot = new ScriptController(command, parser.Parse(command).Program!);
+    var engine = new GameEngine(arena, [new Participant("Bot", "#00ffaa", bot)]);
+    return engine.Step().Snakes.Single().Direction;
+}
+Check(FirstMove("собирать", [], new(2, 3)) == Direction.Down, "Prefer a bonus at equal distance");
+Check(FirstMove("расти", [], new(2, 3)) == Direction.Up, "Prefer food for growth");
+Check(FirstMove("собирать", [new(1, 3), new(3, 3), new(2, 4)], new(2, 3)) == Direction.Up,
+    "Avoid a sealed bonus pocket");
+Check(FirstMove("маневрировать", [new(3, 1), new(3, 3), new(4, 2)], new(3, 2)) != Direction.Right,
+    "Escape a dead end");
+Check(FirstMove("собирать", [new(3, 2)], new(3, 3)) == Direction.Down, "Route around a block");
+Console.WriteLine("Route planner passed: reward, growth, pockets and detours.");
 
 foreach (var builtIn in BuiltInScript.All)
 {

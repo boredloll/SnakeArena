@@ -21,7 +21,7 @@ var app = builder.Build();
 app.UseWebSockets();
 
 // HTTP API принимает действия игроков и выдаёт сохранённую историю. Текущее поле передаётся по отдельному потоку.
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok", scriptVersion = 2 }));
 app.MapPost("/rooms", (CreateRoomRequest request, RoomRegistry rooms) => Execute(() => rooms.Create(request with { TrackPresence = true })));
 app.MapPost("/rooms/{code}/join", (string code, JoinRoomRequest request, RoomRegistry rooms) =>
     Execute(() => rooms.Join(request with { RoomCode = code, TrackPresence = true })));

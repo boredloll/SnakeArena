@@ -3,9 +3,9 @@ using SnakeArena.Core.Models;
 
 namespace SnakeArena.Core.Game;
 
-public sealed record Participant(string Name, string ColorHex, IAlgorithmController Controller);
+public sealed record Participant(string Name, string ColorHex, IAlgorithmController Controller, SnakeLook? Look = null);
 
-// Движок применяет одни и те же правила в локальной и сетевой игре.
+// Движок хранит состояние арены и применяет одни и те же правила в локальной и сетевой игре.
 public sealed class GameEngine
 {
     internal const string EqualHeads = "Лобовое столкновение · равная длина";
@@ -40,11 +40,11 @@ public sealed class GameEngine
             var p = participants[i];
             if (string.IsNullOrWhiteSpace(p.Name) || p.Controller is null)
                 throw new ArgumentException("У каждого участника должны быть имя и алгоритм.");
-            _players.Add((new SnakeState(Guid.NewGuid(), p.Name, p.ColorHex, p.Controller.Name,
-                starts[i], directions[i]), p.Controller));
+            _players.Add((new SnakeState(Guid.NewGuid(), p.Name, p.Look?.BodyHex(p.ColorHex) ?? p.ColorHex, p.Controller.Name,
+                starts[i], directions[i]) { Look = p.Look?.Safe() }, p.Controller));
         }
 
-        // Удаляем предметы со стартовых клеток, из препятствий и из клеток с конкурирующими предметами.
+        // Стартовые клетки, препятствия, еда и бонусы не должны пересекаться.
         foreach (var point in starts.Take(participants.Count))
         {
             _food.Remove(point);
@@ -71,7 +71,7 @@ public sealed class GameEngine
             var s = p.Snake;
             return new SnakeSnapshot(s.Id, s.Name, s.ColorHex, s.AlgorithmName,
                 s.Body.ToArray(), s.Direction, s.Score, s.TicksSurvived,
-                s.FoodEaten, s.BonusesCollected, s.IsActive, s.EliminationReason);
+                s.FoodEaten, s.BonusesCollected, s.IsActive, s.EliminationReason, s.Look);
         }).ToArray());
 
     public GameSnapshot Step()
@@ -81,6 +81,7 @@ public sealed class GameEngine
         // Все стратегии видят одно и то же поле до перемещения любой змейки.
         var moving = _players.Where(p => p.Snake.IsActive).ToArray();
         var cells = BuildCells();
+        var players = moving.Select(p => (p.Snake.Head, p.Snake.Direction, p.Snake.Length)).ToArray();
         var heads = moving.ToDictionary(p => p.Snake.Head, p => p.Snake);
         bool HeadOn(SnakeState snake)
         {
@@ -101,7 +102,7 @@ public sealed class GameEngine
         {
             try
             {
-                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick, HeadOn(snake)));
+                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick, HeadOn(snake), players));
                 var direction = command switch
                 {
                     SnakeCommand.MoveForward => snake.Direction,

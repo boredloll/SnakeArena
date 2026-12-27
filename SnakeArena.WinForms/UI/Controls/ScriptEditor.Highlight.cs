@@ -5,7 +5,7 @@ namespace SnakeArena.WinForms.UI.Controls;
 
 internal sealed partial class ScriptEditor
 {
-    private static readonly Regex Tokens = new(@"#[^\n]*|\b(?:впер[её]д|влево|вправо|если|иначе|то|конец|повторить|и|или|не|бонус|еда|стена|препятствие|пусто|свободно|змейка|встреча|\d+)\b",
+    private static readonly Regex Tokens = new(@"#[^\n]*|\b(?:впер[её]д|влево|вправо|собирать|расти|маневрировать|если|иначе|то|конец|повторить|и|или|не|бонус|еда|стена|препятствие|пусто|свободно|змейка|встреча|\d+)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private string? _paintedText;
     private bool _coloring;
@@ -26,6 +26,12 @@ internal sealed partial class ScriptEditor
             base.Text = value;
             if (Created) Highlight();
         }
+    }
+
+    internal void RefreshTheme()
+    {
+        _paintedText = null;
+        if (Created) Highlight();
     }
 
     internal Control CreateNumbers() => _numbers = new MarginNumbers(this);
@@ -75,7 +81,7 @@ internal sealed partial class ScriptEditor
 
     private static Color TokenColor(string token) => token.ToLowerInvariant() switch
     {
-        "вперед" or "вперёд" or "влево" or "вправо" => Theme.Accent,
+        "вперед" or "вперёд" or "влево" or "вправо" or "собирать" or "расти" or "маневрировать" => Theme.Accent,
         "если" or "иначе" or "то" or "конец" or "повторить" or "и" or "или" or "не" => Theme.Violet,
         _ when token[0] == '#' => Color.FromArgb(141, 156, 188),
         _ when char.IsDigit(token[0]) => Theme.Gold,

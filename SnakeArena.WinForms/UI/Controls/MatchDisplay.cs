@@ -6,6 +6,7 @@ namespace SnakeArena.WinForms.UI.Controls;
 internal sealed class ScoreCard : Control
 {
     private Color _color;
+    private SnakeLook? _look;
     private bool _alive;
     private string _stats = "", _status = "";
 
@@ -23,7 +24,8 @@ internal sealed class ScoreCard : Control
         string status = !player.IsActive ? player.EliminationReason : showAlgorithm ? player.AlgorithmName : "";
         string stats = $"Очки {player.Score}    ·    Длина {player.Length}";
         var color = ColorTranslator.FromHtml(player.ColorHex);
-        if (_color == color && _alive == player.IsActive && Text == player.Name && _stats == stats && _status == status) return;
+        if (_look == player.Look && _color == color && _alive == player.IsActive && Text == player.Name && _stats == stats && _status == status) return;
+        _look = player.Look;
         _color = color;
         _alive = player.IsActive;
         Text = player.Name;
@@ -49,10 +51,10 @@ internal sealed class ScoreCard : Control
         int offset = Math.Max(3, (Height - (_status.Length == 0 ? 46 : 68)) / 2);
         int x = 14;
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-        using var title = Theme.Font(10.5f, FontStyle.Bold);
+        using var title = Looks.FontFor(_look, 10.5f);
         using var body = Theme.Font(9.5f);
         using var note = Theme.Font(9);
-        TextRenderer.DrawText(g, Text, title, new Rectangle(x, offset, Width - x - 8, 24), accent,
+        TextRenderer.DrawText(g, Text, title, new Rectangle(x, offset, Width - x - 8, 24), Looks.NickColor(_look, accent),
             flags | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
         TextRenderer.DrawText(g, _stats, body, new Rectangle(x, offset + 24, Width - x - 8, 20), Theme.Text, flags);
         if (_status.Length == 0) return;

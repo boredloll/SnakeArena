@@ -43,6 +43,11 @@ public sealed class ScriptController : IAlgorithmController
             CurrentLine = instruction.Line;
             switch (instruction.Operation)
             {
+                case ScriptOperation.Collect:
+                case ScriptOperation.Grow:
+                case ScriptOperation.Escape:
+                    _instructionPointer++;
+                    return RoutePlanner.Choose(view, instruction.Operation);
                 case ScriptOperation.Forward:
                     _forwardRemaining = instruction.Argument - 1;
                     _instructionPointer++;

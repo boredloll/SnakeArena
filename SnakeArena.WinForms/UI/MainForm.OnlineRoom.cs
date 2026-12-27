@@ -55,6 +55,7 @@ public sealed partial class MainForm
         summary.Name = "RoomSettings";
         var configure = new StyledButton("Настройки матча") { Bounds = new Rectangle(22, 303, 360, 42) };
         var algorithm = Label("Ваш алгоритм", 11, FontStyle.Bold, Theme.Text, 363, 22, 360);
+        source.Visible = algorithm.Visible = !s.IsSpectator;
         void LayoutSource()
         {
             algorithm.Top = s.IsHost ? 363 : 310;
@@ -109,7 +110,7 @@ public sealed partial class MainForm
                 if (i >= list.Count)
                 {
                     name.Text = "Свободное место";
-                    name.ForeColor = Theme.Muted;
+                    Looks.Style(name, null, Theme.Muted, 11);
                     state.Text = details.Text = "";
                     name.Top = (slot.Height - name.Height) / 2;
                     continue;
@@ -117,14 +118,14 @@ public sealed partial class MainForm
                 name.Top = 13;
                 var p = list[i];
                 name.Text = p.Name;
-                name.ForeColor = p == s.Me ? Theme.Accent : Theme.Text;
+                Looks.Style(name, p.Look, p == s.Me ? Theme.Accent : Theme.Text, 11);
                 state.Text = p.Ready ? "Готов" : "Ожидает";
                 state.ForeColor = p.Ready ? Theme.Accent : Theme.Muted;
                 string role = i == 0 ? "Ведущий" : "Игрок";
                 details.Text = $"{role}{(p == s.Me ? " (вы)" : "")}   ·   {p.AlgorithmName}";
             }
             bool allReady = count == list.Count && count >= 2;
-            ready.Visible = !s.Disconnected;
+            ready.Visible = !s.IsSpectator && !s.Disconnected;
             start.Visible = s.IsHost && !s.Disconnected;
             ready.Width = s.IsHost ? 174 : 360;
             ready.Enabled = !_busyOnline && s.Reconnecting == null && !room.Started && s.Me != null;
@@ -134,6 +135,7 @@ public sealed partial class MainForm
             retry.Visible = s.Disconnected;
             status.ForeColor = s.Reconnecting != null || _onlineError != null ? Theme.Danger : Theme.Muted;
             status.Text = s.Reconnecting ?? _onlineError ?? (room.Started ? "Матч начинается…" :
+                s.IsSpectator ? "Вы зритель. Поле откроется, когда ведущий начнёт матч." :
                 list.Count < 2 ? "Передайте код другу. Для старта нужны двое." :
                 s.Me?.Ready != true ? "Нажмите «Готов», чтобы подтвердить участие." :
                 !allReady ? "Ждём готовности остальных игроков." :
@@ -199,6 +201,8 @@ public sealed partial class MainForm
         reason.Height = 72;
         var again = new StyledButton("Ещё раунд", true) { Bounds = new Rectangle(28, 176, 206, 42) };
         var leave = new StyledButton("Выйти из комнаты") { Bounds = new Rectangle(246, 176, 206, 42) };
+        again.Visible = !s.IsSpectator;
+        if (s.IsSpectator) leave.SetBounds(28, 176, 424, 42);
         again.Click += async (_, _) => await RoomAction(() => EnterRoom(true, s));
         leave.Click += async (_, _) => await RoomAction(() => LeaveRoom(s));
         card.Controls.AddRange([Label($"Комната {s.Code}", 10, FontStyle.Regular, Theme.Muted, 22, 28, 424),
@@ -225,7 +229,7 @@ public sealed partial class MainForm
         {
             leave.SetBounds(bar.Width - 158, 0, 158, 42);
             again.Bounds = retry.Bounds = new Rectangle(leave.Left - 192, 0, 180, 42);
-            status.Width = Math.Max(1, again.Left - 12);
+            status.Width = Math.Max(1, (s.IsSpectator && !s.Disconnected ? leave.Left : again.Left) - 12);
         };
         var board = new ArenaBoard();
         var field = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8) };
@@ -241,9 +245,10 @@ public sealed partial class MainForm
             var limit = update.Room.Rules?.MaxTicks ?? 600;
             var state = update.Result != null ? "матч завершён" :
                 limit == 0 ? $"ход {update.Room.Tick} · без лимита" : $"ход {update.Room.Tick} из {limit}";
-            status.Text = warning == null ? $"Комната {s.Code}    ·    {state}" : warning;
+            string role = s.IsSpectator ? "Зритель · " : "";
+            status.Text = warning ?? $"{role}Комната {s.Code}    ·    {state}";
             status.ForeColor = warning != null ? Theme.Gold : Theme.Accent;
-            again.Visible = update.Result != null;
+            again.Visible = !s.IsSpectator && update.Result != null;
             retry.Visible = s.Disconnected;
             leave.Enabled = again.Enabled = !_busyOnline;
             if (update.Snapshot is { } snapshot)

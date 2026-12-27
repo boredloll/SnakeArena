@@ -1,3 +1,4 @@
+using SnakeArena.Core.Game;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
@@ -27,12 +28,12 @@ public sealed class ArenaClient : IDisposable
         _http = new HttpClient { BaseAddress = _baseUri, Timeout = TimeSpan.FromSeconds(7) };
     }
 
-    public Task<RoomJoinedDto> CreateAsync(string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
-        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, algorithm, script, _trackPresence), ct);
+    public Task<RoomJoinedDto> CreateAsync(string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм", SnakeLook? look = null) =>
+        PostAsync<RoomJoinedDto>("rooms", new CreateRoomRequest(name, algorithm, script, _trackPresence, look), ct);
 
-    public Task<RoomJoinedDto> JoinAsync(string code, string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм") =>
+    public Task<RoomJoinedDto> JoinAsync(string code, string name, string script, CancellationToken ct = default, string algorithm = "Мой алгоритм", SnakeLook? look = null) =>
         PostAsync<RoomJoinedDto>($"rooms/{Uri.EscapeDataString(code)}/join",
-            new JoinRoomRequest(code, name, algorithm, script, _trackPresence), ct);
+            new JoinRoomRequest(code, name, algorithm, script, _trackPresence, look), ct);
 
     public Task<RoomJoinedDto> RematchAsync(string code, string id, CancellationToken ct = default) =>
         PostAsync<RoomJoinedDto>($"rooms/{Uri.EscapeDataString(code)}/rematch", new RematchRequest(id), ct);
@@ -51,6 +52,16 @@ public sealed class ArenaClient : IDisposable
 
     public async Task<IReadOnlyList<MatchResult>> ListResultsAsync(CancellationToken ct = default) =>
         await _http.GetFromJsonAsync<MatchResult[]>("results", Options, ct) ?? [];
+
+    public async Task<RoomStateDto> GetRoomAsync(string code, CancellationToken ct = default)
+    {
+        using var response = await _http.GetAsync($"rooms/{Uri.EscapeDataString(code)}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new InvalidOperationException("Комната не найдена. Проверьте код и сервер.");
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RoomStateDto>(Options, ct)
+            ?? throw new InvalidDataException("Сервер вернул пустой ответ.");
+    }
 
     public async Task WatchAsync(string code, Action<RoomUpdate> onUpdate, CancellationToken ct, string? participantId = null)
     {

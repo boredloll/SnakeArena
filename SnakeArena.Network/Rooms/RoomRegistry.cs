@@ -26,7 +26,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
             var id = Guid.NewGuid().ToString("N");
             var room = new Room(code, id, _clock.GetUtcNow());
             room.Players.Add(new Player(id, request.HostName.Trim(), request.AlgorithmName.Trim(), request.ScriptSource,
-                request.TrackPresence ? _clock.GetUtcNow() : null));
+                request.TrackPresence ? _clock.GetUtcNow() : null, request.Look?.Safe()));
             _rooms[code] = room;
             return new(id, room.ToDto());
         }
@@ -45,7 +45,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
                 throw new InvalidOperationException("Имя участника уже занято.");
             var id = Guid.NewGuid().ToString("N");
             room.Players.Add(new Player(id, request.ParticipantName.Trim(), request.AlgorithmName.Trim(), request.ScriptSource,
-                request.TrackPresence ? _clock.GetUtcNow() : null));
+                request.TrackPresence ? _clock.GetUtcNow() : null, request.Look?.Safe()));
             room.Revision++;
             return new(id, room.ToDto());
         }
@@ -63,7 +63,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
                 ?? throw new KeyNotFoundException("Участник не найден.");
             if (old.Next is not { } next || !_rooms.TryGetValue(next.Code, out var current) || current != next)
             {
-                var created = Create(new(p.Name, p.AlgorithmName, p.Source, p.LastSeen.HasValue));
+                var created = Create(new(p.Name, p.AlgorithmName, p.Source, p.LastSeen.HasValue, p.Look));
                 old.Next = _rooms[created.Room.Code];
                 old.Next.Rules = old.Rules;
                 p.NextId = created.ParticipantId;
@@ -71,7 +71,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
             }
             if (next.Game != null) throw new InvalidOperationException("Новый раунд уже начался.");
             if (next.Players.Any(x => x.Id == p.NextId)) return new(p.NextId!, next.ToDto());
-            var joined = Join(new(next.Code, p.Name, p.AlgorithmName, p.Source, p.LastSeen.HasValue));
+            var joined = Join(new(next.Code, p.Name, p.AlgorithmName, p.Source, p.LastSeen.HasValue, p.Look));
             p.NextId = joined.ParticipantId;
             return joined;
         }
@@ -161,7 +161,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
             {
                 var parsed = _parser.Parse(p.Source);
                 if (parsed.Program is null) throw new InvalidOperationException($"Алгоритм «{p.Name}»: {parsed.Diagnostics[0]}");
-                return new Participant(p.Name, colors[i], new ScriptController(p.AlgorithmName, parsed.Program));
+                return new Participant(p.Name, colors[i], new ScriptController(p.AlgorithmName, parsed.Program), p.Look);
             }).ToArray();
             room.Game = new GameEngine(Settings(room.Rules, participants.Length), participants, unlimited: room.Rules.MaxTicks == 0);
             room.NextStep = _clock.GetUtcNow().AddMilliseconds(room.Rules.TickMilliseconds);
@@ -306,8 +306,9 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
         if (parsed.Program is null) throw new ArgumentException(parsed.Diagnostics[0].ToString());
     }
 
-    private sealed class Player(string id, string name, string algorithmName, string source, DateTimeOffset? seen)
+    private sealed class Player(string id, string name, string algorithmName, string source, DateTimeOffset? seen, SnakeLook? look)
     {
+        public SnakeLook? Look { get; } = look;
         public DateTimeOffset? LastSeen { get; set; } = seen;
         public Guid? Connection { get; set; }
         public string? NextId { get; set; }
@@ -316,7 +317,7 @@ public sealed class RoomRegistry(TimeProvider? timeProvider = null)
         public string AlgorithmName { get; } = algorithmName;
         public string Source { get; } = source;
         public bool Ready { get; set; }
-        public RoomParticipantDto ToDto() => new(Name, AlgorithmName, Ready);
+        public RoomParticipantDto ToDto() => new(Name, AlgorithmName, Ready, Look);
     }
 
     private sealed class Room(string code, string hostId, DateTimeOffset created)

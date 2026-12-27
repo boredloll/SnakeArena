@@ -42,7 +42,7 @@ public sealed partial class MainForm : Form
     private TableLayoutPanel? _playersPanel;
     private string _section = "Главная";
     private bool _running;
-    private RichTextBox? _trainingEditor;
+    private ScriptEditor? _trainingEditor;
     private Label? _trainingDiagnostics;
     private StyledButton? _playButton;
     private StyledButton? _pauseButton;
@@ -72,6 +72,10 @@ public sealed partial class MainForm : Form
 
     internal MainForm(string dataDirectory, string defaultServer = LocalServer)
     {
+        _appearancePath = Path.Combine(dataDirectory, "appearance.json");
+        _appearance = Appearance.Read(_appearancePath);
+        Theme.Apply(_appearance.ThemeIndex);
+        _content.BackColor = Theme.Background;
         _defaultServer = defaultServer;
         _store = new JsonSettingsStore(Path.Combine(dataDirectory, "settings.json"));
         _results = new JsonMatchResultStore(Path.Combine(dataDirectory, "Results"), _ => _skippedResults++);
@@ -150,7 +154,18 @@ public sealed partial class MainForm : Form
             menu.Controls.Add(button);
         }
         sidebar.Controls.Add(menu);
-        menu.BringToFront();
+        var tools = new Panel { Dock = DockStyle.Bottom, Height = 42 };
+        var appearance = new StyledButton("Оформление")
+        {
+            Location = new Point(4, 4), Size = new Size(116, 34), Font = Theme.Font(9, FontStyle.Bold)
+        };
+        _navigation[appearance.Text] = appearance;
+        appearance.Click += (_, _) =>
+        {
+            if (_section != appearance.Text) Navigate(appearance.Text);
+        };
+        tools.Controls.Add(appearance);
+        sidebar.Controls.Add(tools);
         var footer = new StyledButton("История матчей") { Dock = DockStyle.Bottom, Height = 46, TextAlign = ContentAlignment.MiddleLeft };
         _navigation["История"] = footer;
         footer.Click += (_, _) => Navigate("История");
@@ -224,6 +239,7 @@ public sealed partial class MainForm : Form
             "Новый турнир" => BuildSetup(),
             "Симуляция" => BuildSimulation(),
             "Алгоритмы" => BuildAlgorithms(),
+            "Оформление" => BuildAppearance(),
             "Редактор алгоритма" => BuildAlgorithmEditor(),
             "Результаты" => BuildResults(),
             "Повтор" when _lastReplay != null => BuildReplay(_lastReplay),
@@ -429,7 +445,9 @@ public sealed partial class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         layout.Controls.Add(editorCard, 0, 0);
-        var editorActions = ButtonRow(check, save);
+        var editorActions = BlockEditor.ShowInMenu
+            ? ButtonRow(BlockEditor.ButtonFor(_trainingEditor, Pause), check, save)
+            : ButtonRow(check, save);
         editorActions.Margin = editorCard.Margin;
         layout.Controls.Add(editorActions, 0, 1);
 
@@ -471,7 +489,8 @@ public sealed partial class MainForm : Form
         var title = string.IsNullOrWhiteSpace(_trainingName) ? "Мой алгоритм" : _trainingName.Trim();
         var controller = new ScriptController(title, parse.Program);
         _practiceController = controller;
-        _practice = new GameEngine(settings, [new Participant(title, "#4FD8B0", controller)]);
+        _practice = new GameEngine(settings, [new Participant(_appearance.Names[0].Length == 0 ? title : _appearance.Names[0],
+            "#4FD8B0", controller, _appearance.Looks[0])]);
         _practiceFrames.Start(_practice);
         _practiceSource = _trainingDraft;
         RefreshSimulation();
@@ -770,6 +789,7 @@ public sealed partial class MainForm : Form
             var name = Label(title, 12, FontStyle.Bold, color, 14, 22, 260);
             string detail = solo ? (result.Survived ? "Достигнут лимит тиков" : $"Выбыла на ходу {selected.Ticks}")
                 : $"{result.Place} место    •    {result.EliminationReason}";
+            Looks.Style(name, result.Look, color, 12);
             var reason = Label(detail, 9, FontStyle.Regular, Theme.Muted, 39, 22, 260);
             reason.Height = 36;
             row.Controls.AddRange([name, reason]);
@@ -819,7 +839,9 @@ public sealed partial class MainForm : Form
             .Select(i =>
             {
                 var controller = ControllerFor(_settings.PlayerAlgorithms[i]);
-                return new Participant($"{i + 1} · {controller.Name}", colors[i], controller);
+                string nick = _appearance.Names[i];
+                return new Participant($"{i + 1} · {(nick.Length == 0 ? controller.Name : nick)}",
+                    colors[i], controller, _appearance.Looks[i]);
             })
             .ToArray();
         _match = new GameEngine(_settings, participants);
@@ -931,7 +953,7 @@ public sealed partial class MainForm : Form
         if (_section == "Тренировка" && _practiceController is { CurrentLine: > 0 } script &&
             _trainingDiagnostics is not null && _practiceSource == _trainingDraft)
         {
-            if (_trainingEditor is ScriptEditor editor) editor.MarkLine(script.CurrentLine);
+            _trainingEditor?.MarkLine(script.CurrentLine);
             _trainingDiagnostics.ForeColor = Theme.Accent;
             _trainingDiagnostics.Text = $"Тик {snapshot.Tick}   ·   Строка {script.CurrentLine}";
         }

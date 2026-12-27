@@ -26,6 +26,12 @@ public sealed class ScriptParser
                 instructions.Add(new(ScriptOperation.TurnLeft, 0, lineNumber));
             else if (line.Equals("вправо", StringComparison.OrdinalIgnoreCase))
                 instructions.Add(new(ScriptOperation.TurnRight, 0, lineNumber));
+            else if (line == "собирать")
+                instructions.Add(new(ScriptOperation.Collect, 0, lineNumber));
+            else if (line == "расти")
+                instructions.Add(new(ScriptOperation.Grow, 0, lineNumber));
+            else if (line == "маневрировать")
+                instructions.Add(new(ScriptOperation.Escape, 0, lineNumber));
             else if (words is ["если", "препятствие", "спереди"])
                 instructions.Add(new(ScriptOperation.IfBlocked, 0, lineNumber));
             else if (words[0] == "если")
@@ -82,7 +88,8 @@ public sealed class ScriptParser
             else diagnostics.Add(new(lineNumber, "Неизвестная команда. Сверьтесь со справочником."));
         }
         if (diagnostics.Count == 0 && !instructions.Any(i => i.Operation is
-            ScriptOperation.Forward or ScriptOperation.TurnLeft or ScriptOperation.TurnRight))
+            ScriptOperation.Forward or ScriptOperation.TurnLeft or ScriptOperation.TurnRight or
+            ScriptOperation.Collect or ScriptOperation.Grow or ScriptOperation.Escape))
             diagnostics.Add(new(1, "Добавьте движение или поворот."));
         foreach (var start in blocks)
             diagnostics.Add(new(instructions[start].Line, "Блок не закрыт командой «конец»."));

@@ -14,9 +14,14 @@ public sealed class ScriptController : IAlgorithmController
     {
         Name = name;
         _program = program;
+        ManeuversNearThreats = program.Instructions.Any(instruction => instruction.Operation == ScriptOperation.Escape);
+        CollectsNearbyRewards = program.Instructions.Any(instruction =>
+            instruction.Operation is ScriptOperation.Collect or ScriptOperation.Grow);
     }
 
     public string Name { get; }
+    internal bool CollectsNearbyRewards { get; }
+    internal bool ManeuversNearThreats { get; }
     public int CurrentLine { get; private set; }
 
     public SnakeCommand Decide(AlgorithmView view)

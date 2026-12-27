@@ -1,5 +1,6 @@
 using SnakeArena.Core.Algorithms;
 using SnakeArena.Core.Models;
+using SnakeArena.Core.Scripting;
 
 namespace SnakeArena.Core.Game;
 
@@ -102,7 +103,15 @@ public sealed class GameEngine
         {
             try
             {
-                var command = controller.Decide(new AlgorithmView(cells, snake.Head, snake.Direction, Tick, HeadOn(snake), players));
+                var view = new AlgorithmView(cells, snake.Head, snake.Direction, Tick, HeadOn(snake), players, snake.Body);
+                var threatMove = controller is ScriptController { ManeuversNearThreats: true }
+                    ? RoutePlanner.ChooseThreatResponse(view)
+                    : null;
+                var rewardMove = threatMove is null &&
+                    controller is ScriptController { CollectsNearbyRewards: true }
+                    ? RoutePlanner.ChooseNearbyReward(view)
+                    : null;
+                var command = threatMove ?? rewardMove ?? controller.Decide(view);
                 var direction = command switch
                 {
                     SnakeCommand.MoveForward => snake.Direction,

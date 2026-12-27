@@ -195,24 +195,37 @@ foreach (var (kind, points) in new[] { ("еда", 10), ("бонус", 25) })
 }
 Console.WriteLine("Script branches, distance, loops, explicit movement and sensors passed.");
 
-Direction FirstMove(string command, List<GridPoint> obstacles, GridPoint bonus)
+Direction FirstMove(string command, List<GridPoint> obstacles, GridPoint bonus, GridPoint? firstFood = null, GridPoint? secondFood = null)
 {
     var arena = new ArenaSettings
     {
         ParticipantCount = 1, Obstacles = obstacles, Bonuses = [bonus],
-        Food = [new(2, 1), new(10, 10), new(12, 10)]
+        Food = [firstFood ?? new(2, 1), secondFood ?? new(10, 10), new(12, 10)]
     };
     var bot = new ScriptController(command, parser.Parse(command).Program!);
     var engine = new GameEngine(arena, [new Participant("Bot", "#00ffaa", bot)]);
     return engine.Step().Snakes.Single().Direction;
 }
-Check(FirstMove("собирать", [], new(2, 3)) == Direction.Down, "Prefer a bonus at equal distance");
-Check(FirstMove("расти", [], new(2, 3)) == Direction.Up, "Prefer food for growth");
+Check(FirstMove("вперед(100)\nсобирать", [], new(2, 3)) == Direction.Down,
+    "A bonus should win when it is as close as an apple");
+Check(FirstMove("вперед(100)\nсобирать", [], new(2, 4)) == Direction.Up,
+    "A closer apple should outrank a bonus within scan range");
+Check(FirstMove("вперед(100)\nсобирать", [], new(10, 9), secondFood: new(2, 3)) == Direction.Right,
+    "Two equally close apples should leave the move to the script");
+Check(FirstMove("вперед(100)\nсобирать", [], new(10, 9)) == Direction.Up,
+    "Nearby food should interrupt forward(100) even when no bonus is in range");
+Check(FirstMove("расти", [], new(2, 3)) == Direction.Down, "Automatic collection should prefer the equally close bonus with either command");
 Check(FirstMove("собирать", [new(1, 3), new(3, 3), new(2, 4)], new(2, 3)) == Direction.Up,
     "Avoid a sealed bonus pocket");
-Check(FirstMove("маневрировать", [new(3, 1), new(3, 3), new(4, 2)], new(3, 2)) != Direction.Right,
-    "Escape a dead end");
-Check(FirstMove("собирать", [new(3, 2)], new(3, 3)) == Direction.Down, "Route around a block");
+Check(FirstMove("маневрировать", [new(4, 2)], new(10, 9)) == Direction.Right,
+    "A threat two cells away must not trigger a maneuver");
+Check(FirstMove("маневрировать", [new(3, 2), new(2, 3)], new(10, 9)) == Direction.Up,
+    "An obstacle in the next cell requires a turn into the open side");
+Check(FirstMove("собирать", [new(3, 2)], new(3, 3), new(11, 10)) == Direction.Down, "Route around a block");
+Check(FirstMove("собирать", [], new(2, 7), firstFood: new(11, 10)) == Direction.Down,
+    "An explicit collect command should follow a reward at the edge of the five-step scan");
+Check(FirstMove("собирать", [], new(2, 8), firstFood: new(11, 10)) == Direction.Right,
+    "An explicit collect command should keep moving straight when rewards are outside the scan");
 Console.WriteLine("Route planner passed: reward, growth, pockets and detours.");
 
 foreach (var builtIn in BuiltInScript.All)
